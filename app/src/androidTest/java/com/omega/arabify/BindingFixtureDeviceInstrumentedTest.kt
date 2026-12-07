@@ -136,7 +136,10 @@ class BindingFixtureDeviceInstrumentedTest {
         }
         ApkSigningService.signAndVerify(context, unsigned, arabic)
 
-        runShell("pm uninstall $fixturePackage")
+        // The CI device lane starts from a fresh Android emulator snapshot. Do not run
+        // `pm uninstall` for a package that is not installed: Android 15 emulator
+        // images without persistent_data_block can fail while committing that no-op
+        // uninstall, before the fixture installation is attempted.
         // pm runs as the shell UID, not as this instrumentation app. A path in
         // context.cacheDir is private to the test package and cannot be opened
         // by PackageManager's shell install command on current Android builds.
