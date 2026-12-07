@@ -137,7 +137,22 @@ class BindingFixtureDeviceInstrumentedTest {
         ApkSigningService.signAndVerify(context, unsigned, arabic)
 
         runShell("pm uninstall $fixturePackage")
-        val install = runShell("pm install -r -t \"$arabic\"")
+        // pm runs as the shell UID, not as this instrumentation app. A path in
+        // context.cacheDir is private to the test package and cannot be opened
+        // by PackageManager's shell install command on current Android builds.
+        // Stage the signed APK in app-specific external storage, which remains
+        // scoped to this app but is readable by the adb shell installer.
+        val installApk = File(
+            requireNotNull(context.getExternalFilesDir(null)) {
+                "app-specific external storage is unavailable; cannot stage fixture APK"
+            },
+            "arabify-binding-fixture.apk",
+        )
+        arabic.inputStream().use { input ->
+            installApk.outputStream().use { output -> input.copyTo(output) }
+        }
+        assertTrue("signed fixture was not staged for PackageManager", installApk.isFile && installApk.length() == arabic.length())
+        val install = runShell("pm install -r -t \"\${installApk.absolutePath}\"")
         assertTrue("install failed: $install", install.contains("Success"))
         runShell("am start -W -n $fixtureActivity")
 
