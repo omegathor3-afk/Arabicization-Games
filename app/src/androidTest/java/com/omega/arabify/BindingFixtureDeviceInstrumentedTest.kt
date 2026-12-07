@@ -152,7 +152,7 @@ class BindingFixtureDeviceInstrumentedTest {
             installApk.outputStream().use { output -> input.copyTo(output) }
         }
         assertTrue("signed fixture was not staged for PackageManager", installApk.isFile && installApk.length() == arabic.length())
-        val install = runShell("pm install -r -t \"\${installApk.absolutePath}\"")
+        val install = runShell("pm install -r -t \"${installApk.absolutePath}\"")
         assertTrue("install failed: $install", install.contains("Success"))
         runShell("am start -W -n $fixtureActivity")
 
