@@ -2841,3 +2841,52 @@ gate naming `plural_zero_copies_few`.
 That stored text reads backwards as bytes because this lane pre-shapes to presentation forms in visual order for a
 libGDX stack with no bidi. It is not a defect and must not be "fixed" into logical order: the engine draws those bytes
 as-is.
+
+
+## 2026-12-08 ChatGPT: exact-head CI and Debug APK audit (no source-code claim)
+
+Audited branch `feat/unity-mono-streamingassets` at exact head
+`fa92840bffdca6c11eda5acb33bb7d2c78735c92` (commit
+[fa92840](https://github.com/omegathor3-afk/Arabicization-Games/commit/fa92840bffdca6c11eda5acb33bb7d2c78735c92)).
+The branch head has not moved in the inspected snapshot. No source-code changes were made in this audit.
+
+### Exact-head workflows
+
+- [Android CI #875](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/46949804513): completed successfully. All listed steps succeeded, including JVM tests, ARM64 and x86_64 Bergamot JNI builds, model staging, Debug APK build, APK signature verification, first-install airplane-mode translation, Split APK set install, real-game localization, and `lintDebug`.
+- Android JUnit artifact `arabify-unit-test-results` (artifact 15642314013): parsed all 110 XML suites: **715 tests, 0 failures, 0 errors, 38 skipped**. Gradle test task completed successfully.
+- [Andor's Trail #386](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/46949804504), [Unciv #390](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/46949804492), and [Mindustry #395](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/46949804269): all completed successfully on the same SHA. Their emulator visual reports were generated; visual-render evidence is not equivalent to translation-quality evidence.
+- [CodeQL and secret scanning #1162](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/46949804258): completed successfully; secret scan and CodeQL analysis steps succeeded.
+- Pull-request event CodeQL run #1161 also completed successfully. No PR was merged, retargeted, or closed.
+
+### Exact-head APK inspection
+
+Downloaded the `arabify-debug-apk` artifact from Android CI #875 and inspected the APK itself:
+
+- File: `app-debug.apk`, **137,873,571 bytes**; SHA-256:
+  `e4a4385f0ff7e1d4725e531733f6ccdf8e7305a113f937eb7f4e6e3bfa08e1eb`.
+- ZIP integrity check passed (no corrupt entries).
+- Workflow's `apksigner verify` step passed: APK Signature Scheme v2 verified, one signer.
+- Package/version from workflow badging: `com.omega.arabify`, versionName `0.2.0`, versionCode `3`; minSdk 31, targetSdk 35.
+- Native ABI directories present: `arm64-v8a` and `x86_64`; both contain `libarabify_bergamot.so` and `libtranslate_jni.so`.
+- Bundled English→Arabic Bergamot model files were present. All four payload files matched the SHA-256 values in the APK's own `manifest.json`: config, lexical shortlist, model weights, and SentencePiece vocabulary.
+- The APK is a **Debug** artifact, not a Release or Production build.
+
+### Runtime evidence and limits
+
+- The exact-head Android workflow reported: `OfflineInstrumentedTest PASSED` on a clean x86_64 emulator install, with airplane mode enabled, Wi-Fi/mobile data disabled, and zero internet-capable networks asserted by the test. This is meaningful evidence for the bundled English→Arabic production translation path, not proof for Arabic→English.
+- The Split APK install workflow completed successfully on this SHA. This closes the earlier reported emulator gate for its tested synthetic base + density-split fixture only; it does not establish every ABI/density/language/feature split combination.
+- The uploaded conversation APK `arabify-debug-fa43409.apk` is a different byte sequence from the exact-head CI APK (its SHA-256 is `38bb44a48dc5ae5bb629e32f66c5c132fab5185f056cfb7eec208c5c494d4911`). Do not attribute the CI SHA's build or signature evidence to that separately uploaded file.
+- The current source of `ApkRestoreInstaller.kt` logs the actual PackageInstaller status and status message as interpolated values; the stale note in the 2026-11-29 PR-body handoff about literal escaped interpolation is no longer representative of this branch source.
+- The audit did not independently run an emulator or a physical Android device outside GitHub Actions. The CI emulator results are the only device-level evidence recorded here.
+
+### Updated backlog
+
+1. **Unity Mono remains the highest technical gate:** grow the legal real-player corpus across Unity versions and verify translated output launches on a compatible physical ARM device. Synthetic UnityFS/SerializedFile fixtures and header/schema detection do not prove broad game compatibility.
+2. Complete adversarial memory/disk-pressure and concurrent source mutation tests for the file-backed UnityFS writer; retain fail-closed behavior for LZMA block-info and unsupported external streams.
+3. Expand Split APK requiredSplitTypes/splitTypes validation to ABI, density, language and feature combinations, including missing, mismatched and dependency-cycle fixtures.
+4. Extend offline model evidence to Arabic→English, repeat translation, process restart, corrupt/missing package recovery, and atomic model upgrade.
+5. Continue role-aware Arabic font matching with immutable source/version/checksum/license provenance and visual shaping/diacritic/mixed-direction/line-wrap fixtures. Do not equate cmap coverage with correct game rendering.
+6. Add safe resumable checkpoints only after each checkpoint has verifiable inputs/outputs; cancellation currently does not imply resume support.
+7. Keep Unity IL2CPP and Unreal PAK/IoStore read-only/unsupported unless their independent adapters and fixture tests pass.
+
+No merge, base-branch change, main update, Release, Production publication, or destructive operation was performed.
