@@ -1,9 +1,20 @@
 package com.omega.arabify
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -51,6 +62,53 @@ class BindingFixtureDeviceInstrumentedTest {
     private fun runShell(command: String): String {
         val descriptor = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("$command 2>&1")
         return ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { String(it.readBytes()) }
+    }
+
+    private fun installFixtureWithPackageInstaller(context: Context, apk: File) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val installer = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+            .setAppPackageName(fixturePackage)
+            .setInstallReason(PackageManager.INSTALL_REASON_TEST)
+        val sessionId = installer.createSession(params)
+        val action = "${context.packageName}.BINDING_FIXTURE_INSTALL_RESULT"
+        val completed = CountDownLatch(1)
+        val installStatus = AtomicInteger(PackageInstaller.STATUS_FAILURE)
+        val statusMessage = AtomicReference("installer did not return a status")
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(receiverContext: Context, intent: Intent) {
+                installStatus.set(intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE))
+                statusMessage.set(intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty())
+                completed.countDown()
+            }
+        }
+        context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+        val callback = PendingIntent.getBroadcast(
+            context,
+            sessionId,
+            Intent(action).setPackage(context.packageName),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        try {
+            instrumentation.uiAutomation.adoptShellPermissionIdentity("android.permission.INSTALL_PACKAGES")
+            installer.openSession(sessionId).use { session ->
+                apk.inputStream().use { input ->
+                    session.openWrite("base.apk", 0, apk.length()).use { output ->
+                        input.copyTo(output)
+                        session.fsync(output)
+                    }
+                }
+                session.commit(callback.intentSender)
+            }
+            assertTrue("PackageInstaller did not finish within 60 seconds", completed.await(60, TimeUnit.SECONDS))
+            assertEquals("PackageInstaller failed: ${statusMessage.get()}", PackageInstaller.STATUS_SUCCESS, installStatus.get())
+        } finally {
+            instrumentation.uiAutomation.dropShellPermissionIdentity()
+            runCatching { context.unregisterReceiver(receiver) }
+            if (installStatus.get() != PackageInstaller.STATUS_SUCCESS) {
+                runCatching { installer.abandonSession(sessionId) }
+            }
+        }
     }
 
     private fun dumpHierarchy(): String {
@@ -136,27 +194,10 @@ class BindingFixtureDeviceInstrumentedTest {
         }
         ApkSigningService.signAndVerify(context, unsigned, arabic)
 
-        // The CI device lane starts from a fresh Android emulator snapshot. Do not run
-        // `pm uninstall` for a package that is not installed: Android 15 emulator
-        // images without persistent_data_block can fail while committing that no-op
-        // uninstall, before the fixture installation is attempted.
-        // pm runs as the shell UID, not as this instrumentation app. A path in
-        // context.cacheDir is private to the test package and cannot be opened
-        // by PackageManager's shell install command on current Android builds.
-        // Stage the signed APK in app-specific external storage, which remains
-        // scoped to this app but is readable by the adb shell installer.
-        val installApk = File(
-            requireNotNull(context.getExternalFilesDir(null)) {
-                "app-specific external storage is unavailable; cannot stage fixture APK"
-            },
-            "arabify-binding-fixture.apk",
-        )
-        arabic.inputStream().use { input ->
-            installApk.outputStream().use { output -> input.copyTo(output) }
-        }
-        assertTrue("signed fixture was not staged for PackageManager", installApk.isFile && installApk.length() == arabic.length())
-        val install = runShell("pm install -r -t \"${installApk.absolutePath}\"")
-        assertTrue("install failed: $install", install.contains("Success"))
+        // Install through PackageInstaller rather than passing an app-scoped file path to
+        // the shell CLI. Android 11+ scoped-storage rules can make that path unreadable to
+        // the package installer even though the instrumentation process can read it.
+        installFixtureWithPackageInstaller(context, arabic)
         runShell("am start -W -n $fixtureActivity")
 
         if (record) {
