@@ -67,10 +67,6 @@ class BindingFixtureDeviceInstrumentedTest {
     private fun installFixtureWithPackageInstaller(context: Context, apk: File) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val installer = context.packageManager.packageInstaller
-        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-            .setAppPackageName(fixturePackage)
-            .setInstallReason(PackageManager.INSTALL_REASON_TEST)
-        val sessionId = installer.createSession(params)
         val action = "${context.packageName}.BINDING_FIXTURE_INSTALL_RESULT"
         val completed = CountDownLatch(1)
         val installStatus = AtomicInteger(PackageInstaller.STATUS_FAILURE)
@@ -82,15 +78,22 @@ class BindingFixtureDeviceInstrumentedTest {
                 completed.countDown()
             }
         }
-        context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
-        val callback = PendingIntent.getBroadcast(
-            context,
-            sessionId,
-            Intent(action).setPackage(context.packageName),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-        )
+        var sessionId = -1
+        var receiverRegistered = false
+        instrumentation.uiAutomation.adoptShellPermissionIdentity("android.permission.INSTALL_PACKAGES")
         try {
-            instrumentation.uiAutomation.adoptShellPermissionIdentity("android.permission.INSTALL_PACKAGES")
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+                .setAppPackageName(fixturePackage)
+                .setInstallReason(PackageManager.INSTALL_REASON_TEST)
+            sessionId = installer.createSession(params)
+            context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
+            receiverRegistered = true
+            val callback = PendingIntent.getBroadcast(
+                context,
+                sessionId,
+                Intent(action).setPackage(context.packageName),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+            )
             installer.openSession(sessionId).use { session ->
                 apk.inputStream().use { input ->
                     session.openWrite("base.apk", 0, apk.length()).use { output ->
@@ -104,8 +107,8 @@ class BindingFixtureDeviceInstrumentedTest {
             assertEquals("PackageInstaller failed: ${statusMessage.get()}", PackageInstaller.STATUS_SUCCESS, installStatus.get())
         } finally {
             instrumentation.uiAutomation.dropShellPermissionIdentity()
-            runCatching { context.unregisterReceiver(receiver) }
-            if (installStatus.get() != PackageInstaller.STATUS_SUCCESS) {
+            if (receiverRegistered) runCatching { context.unregisterReceiver(receiver) }
+            if (sessionId >= 0 && installStatus.get() != PackageInstaller.STATUS_SUCCESS) {
                 runCatching { installer.abandonSession(sessionId) }
             }
         }
