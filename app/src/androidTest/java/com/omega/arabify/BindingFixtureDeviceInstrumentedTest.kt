@@ -28,8 +28,8 @@ import org.junit.runner.RunWith
  * resource so the fixture's swap finds it, and the press fires the action.
  *
  * The APK comes from the real pipeline: [AndroidResourceLocalizer.transformEnglishStringsToUnsigned] over the fixture
- * APK, signed here, installed with `pm install`. A hand-made APK with a swapped label would prove the swap contract and
- * nothing about ARABIFY, which is why this path exists at all.
+ * APK, signed here, and installed through a PackageInstaller session. A hand-made APK with a swapped label would prove
+ * the swap contract and nothing about ARABIFY, which is why this path exists at all.
  *
  * The fixture APK is staged into the test APK's own assets by the workflow, so the test needs no device storage
  * permission: /sdcard is not readable by the instrumentation process on API 35, and a push there failed with EACCES.
