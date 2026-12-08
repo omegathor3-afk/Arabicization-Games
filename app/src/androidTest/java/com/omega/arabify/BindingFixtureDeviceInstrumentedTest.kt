@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageInstaller
-import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,7 +83,6 @@ class BindingFixtureDeviceInstrumentedTest {
         try {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 .setAppPackageName(fixturePackage)
-                .setInstallReason(PackageManager.INSTALL_REASON_TEST)
             sessionId = installer.createSession(params)
             context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
             receiverRegistered = true
