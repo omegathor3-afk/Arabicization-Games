@@ -82,7 +82,8 @@ class BindingFixtureDeviceInstrumentedTest {
         instrumentation.uiAutomation.adoptShellPermissionIdentity("android.permission.INSTALL_PACKAGES")
         try {
             val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
-                .setAppPackageName(fixturePackage)
+            // setAppPackageName is a void Android API; do not chain it as a builder.
+            params.setAppPackageName(fixturePackage)
             sessionId = installer.createSession(params)
             context.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
             receiverRegistered = true
