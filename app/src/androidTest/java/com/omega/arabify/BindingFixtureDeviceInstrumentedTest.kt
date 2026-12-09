@@ -114,9 +114,15 @@ class BindingFixtureDeviceInstrumentedTest {
     }
 
     private fun dumpHierarchy(): String {
-        runShell("uiautomator dump /sdcard/arabify-fixture-dump.xml")
-        val dumped = File("/sdcard/arabify-fixture-dump.xml")
-        return if (dumped.isFile) dumped.readText() else ""
+        // The instrumentation process cannot reliably read /sdcard directly on API 35
+        // (scoped storage). The shell identity that runs uiautomator can read the dump,
+        // so stream it back through executeShellCommand instead of using java.io.File.
+        val path = "/sdcard/arabify-fixture-dump.xml"
+        val result = runShell("uiautomator dump $path")
+        if (!result.contains("dumped to", ignoreCase = true)) return ""
+        return runShell("cat $path").also {
+            runCatching { runShell("rm -f $path") }
+        }.takeIf { it.contains("<hierarchy") }.orEmpty()
     }
 
     private fun waitForText(expected: String, timeoutMs: Long = 15_000): String {
