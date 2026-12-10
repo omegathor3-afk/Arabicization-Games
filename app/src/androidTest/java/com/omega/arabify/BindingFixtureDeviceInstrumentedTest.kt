@@ -136,13 +136,18 @@ class BindingFixtureDeviceInstrumentedTest {
         return last
     }
 
+    /** Return the complete uiautomator node element; hierarchy order/indentation is not significant. */
+    private fun nodeElement(dump: String, matches: (String) -> Boolean): String? =
+        Regex("<node\\b[^>]*>").findAll(dump).map { it.value }.firstOrNull(matches)
+
     /** The text of one node by resource id, read straight off the hierarchy instead of guessed. */
     private fun nodeText(dump: String, id: String): String? =
-        dump.split("<node ").firstOrNull { it.contains("$fixturePackage:id/$id") }
+        nodeElement(dump) { it.contains("$fixturePackage:id/$id") }
             ?.let { Regex("text=\"([^\"]*)\"").find(it)?.groupValues?.get(1) }
 
     private fun nodeCentre(dump: String, id: String): Pair<Int, Int>? {
-        val node = dump.split("<node ").firstOrNull { it.contains("$fixturePackage:id/$id") } ?: return null
+        val resourceId = "$fixturePackage:id/$id"
+        val node = nodeElement(dump) { it.contains(resourceId) } ?: return null
         val bounds = Regex("bounds=\"\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]\"").find(node) ?: return null
         val (x1, y1, x2, y2) = bounds.destructured
         return (x1.toInt() + x2.toInt()) / 2 to (y1.toInt() + y2.toInt()) / 2
