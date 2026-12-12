@@ -1,0 +1,424 @@
+package com.omega.arabify
+
+import com.reandroid.apk.ApkModule
+import com.reandroid.arsc.chunk.PackageBlock
+import com.reandroid.arsc.chunk.TableBlock
+import com.reandroid.arsc.value.ResConfig
+import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+
+
+
+/**
+ * Run one recoverable resource-localization step without converting structured
+ * coroutine cancellation into an ordinary skipped-string result.
+ */
+internal suspend fun runRecoverableLocalizationStep(
+ onFailure: (Exception) -> Unit,
+ block: suspend () -> Unit
+) {
+ try {
+  block()
+ } catch (cancelled: CancellationException) {
+  throw cancelled
+ } catch (error: Exception) {
+  onFailure(error)
+ }
+}
+
+internal data class AndroidLocalizationReport(
+ val packageName: String,
+ val discoveredStrings: Int,
+ val translatedStrings: Int,
+ val existingArabicStrings: Int,
+ val skippedStrings: Int,
+ val signedApk: File,
+ /** Why a string was left in its source language, keyed by reason. Sums to [skippedStrings]. */
+ val skipReasons: Map<String, Int> = emptyMap()
+)
+
+/**
+ * One-line result summary that names what the remainder actually is, so a
+ * partial run never reads as a full localization. [skippedStrings] keeps the
+ * source text, [existingArabicStrings] already carried Arabic.
+ */
+internal fun AndroidLocalizationReport.summaryLine(): String {
+    val parts = mutableListOf("${translatedStrings} نصًا من ${discoveredStrings}")
+    if (existingArabicStrings > 0) parts += "$existingArabicStrings عربي أصلًا"
+    if (skippedStrings > 0) parts += "$skippedStrings بقيت بلغتها الأصلية"
+    return "اكتمل إنشاء الموارد العربية: " + parts.joinToString("، ")
+}
+
+private val skipReasonLabels = mapOf(
+    "already_arabic_source" to "نص عربي أصلًا",
+    "blank_source" to "نص فاضي",
+    "translator_error" to "فشل المترجم",
+    "empty_translation" to "ترجمة فاضية",
+    "no_arabic_output" to "المترجم رجّع نفس النص",
+    "placeholder_lost" to "متغيرات ضاعت",
+    "placeholder_duplicated" to "متغيرات اتكررت",
+    "placeholder_order_changed" to "ترتيب المتغيرات اتغير",
+    "unexpected_placeholder" to "متغيرات غريبة",
+    "unexpected_expansion" to "نص أطول من المسموح",
+    "incomplete_bag" to "مجموعة ناقصة",
+    "quality_gate" to "رفضت بوابة الجودة",
+)
+
+/** Why the remaining strings were left alone, largest group first. Null when nothing was skipped. */
+internal fun AndroidLocalizationReport.summaryReasonsLine(): String? {
+    if (skipReasons.isEmpty()) return null
+    val parts = skipReasons.entries
+        .sortedByDescending { it.value }
+        .map { (reason, count) -> "${skipReasonLabels[reason] ?: reason}: $count" }
+    return "أسباب ترك النصوص: " + parts.joinToString("، ")
+}
+
+internal object AndroidResourceLocalizer {
+ suspend fun localizeEnglishStrings(
+  inputApk: File,
+  outputApk: File,
+  unsignedApk: File,
+  translator: OfflineArabicTranslator,
+  context: android.content.Context,
+  onProgress: (Int, Int) -> Unit = { _, _ -> }
+ ): AndroidLocalizationReport = localizeEnglishStrings(
+  inputApk, outputApk, unsignedApk,
+  { text -> translator.translateEnglishToArabic(text) },
+  context, onProgress
+ )
+
+ suspend fun localizeEnglishStrings(
+  inputApk: File,
+  outputApk: File,
+  unsignedApk: File,
+  translate: suspend (String) -> String,
+  context: android.content.Context,
+  onProgress: (Int, Int) -> Unit = { _, _ -> },
+  targetLanguage: String = "ar"
+ ): AndroidLocalizationReport {
+  val report = transformEnglishStringsToUnsigned(inputApk, unsignedApk, translate, onProgress, targetLanguage)
+  ApkSigningService.signAndVerify(context, unsignedApk, outputApk)
+  return report.copy(signedApk = outputApk)
+ }
+
+ /**
+  * JVM-pure core: rewrites the default string table into an -ar config and
+  * writes the UNSIGNED APK. The host (MainActivity) owns the Context needed
+  * for signing, so adapter wrappers can run this core without one. The
+  * returned report's signedApk carries the unsigned artifact until the host
+  * finalizes it.
+  */
+ internal suspend fun transformEnglishStringsToUnsigned(
+  inputApk: File,
+  unsignedApk: File,
+  translate: suspend (String) -> String,
+  onProgress: (Int, Int) -> Unit = { _, _ -> },
+  targetLanguage: String = "ar"
+ ): AndroidLocalizationReport {
+  require(inputApk.isFile) { "ملف اللعبة الأصلي غير موجود." }
+  val module = ApkModule.loadApkFile(inputApk)
+  try {
+   module.setLoadDefaultFramework(false)
+   val manifest = module.getAndroidManifest() ?: error("تعذر قراءة AndroidManifest.xml.")
+   val packageName = manifest.getPackageName() ?: error("معرّف الحزمة غير موجود.")
+   val table = module.getTableBlock() ?: error("لا يحتوي APK على جدول موارد Android.")
+   val packageBlock = findPackage(table, packageName) ?: error("تعذر مطابقة موارد الحزمة مع $packageName.")
+   val stringType = packageBlock.getSpecTypePair("string") ?: error("لم يتم العثور على موارد string داخل التطبيق.")
+   val sources = mutableListOf<Pair<String, String>>()
+   val typeBlocks = stringType.getTypeBlocks()
+   while (typeBlocks.hasNext()) {
+    val typeBlock = typeBlocks.next()
+    if (!typeBlock.getResConfig().getQualifiers().isNullOrEmpty()) continue
+    for (entry in typeBlock.listEntries(true)) {
+     val name = entry.getName() ?: continue
+     val value = entry.getValueAsString() ?: continue
+     if (value.isNotBlank() && sources.none { it.first == name }) sources += name to value
+    }
+   }
+   // Default-config plurals and string-array bags: (type, name, bag items as
+   // (key, text)). Only bags whose items are ALL plain strings are picked up;
+   // reference/typed bags are left untouched.
+   data class BagSource(val typeName: String, val name: String, val items: List<Pair<Int, String>>)
+   val bagSources = mutableListOf<BagSource>()
+   for (bagType in listOf("plurals", "array")) {
+    val pair = packageBlock.getSpecTypePair(bagType) ?: continue
+    val bagTypeBlocks = pair.getTypeBlocks()
+    while (bagTypeBlocks.hasNext()) {
+     val bagBlock = bagTypeBlocks.next()
+     if (!bagBlock.getResConfig().getQualifiers().isNullOrEmpty()) continue
+     for (entry in bagBlock.listEntries(true)) {
+      val name = entry.getName() ?: continue
+      val mapArray = entry.getResValueMapArray() ?: continue
+      val items = mutableListOf<Pair<Int, String>>()
+      var allStrings = true
+      for (bagIndex in 0 until mapArray.size()) {
+       val bagItem = mapArray.get(bagIndex)
+       val text = bagItem.getValueAsString()
+       if (bagItem.getValueType() != com.reandroid.arsc.value.ValueType.STRING || text == null) {
+        allStrings = false
+        break
+       }
+       items += bagItem.getNameId() to text
+      }
+      if (allStrings && items.isNotEmpty() && bagSources.none { it.typeName == bagType && it.name == name }) {
+       bagSources += BagSource(bagType, name, items)
+      }
+     }
+    }
+   }
+   val bagItemCount = bagSources.sumOf { it.items.size }
+   val totalUnits = sources.size + bagItemCount
+   require(totalUnits > 0) { "لم يتم العثور على نصوص string افتراضية قابلة للترجمة." }
+
+   var translated = 0
+   var existingArabic = 0
+   var skipped = 0
+   // The target config is a parameter so the same tier can serve a language the
+   // game does not ship at all (Minesweeper has no values-tr). "ar" keeps every
+   // existing caller byte-identical.
+   val arabicConfig = ResConfig.parse("-$targetLanguage")
+   var lastSkipReason = "translator_error"
+   val skipReasons = mutableMapOf<String, Int>()
+   fun countSkip(reason: String, count: Int = 1) {
+    skipReasons[reason] = (skipReasons[reason] ?: 0) + count
+   }
+
+   // Shared per-string pipeline: glossary hit or offline translator, then
+   // placeholder restore. Returns null when the quality gate or the
+   // translator rejected the value; cancellation escapes.
+   suspend fun translateOrNull(source: String): String? {
+    var rejected = false
+    var restored: String? = null
+    val protected = PlaceholderProtector.protect(source)
+    runRecoverableLocalizationStep(onFailure = { rejected = true; lastSkipReason = "translator_error" }) {
+     val translatedText = ArabicUiGlossary.translateExact(source)
+      ?: translate(protected.text)
+     val quality = TranslationQualityGate.review(source, translatedText, protected.markers)
+     if (quality.accepted) {
+      restored = PlaceholderProtector.restore(translatedText, protected)
+     } else {
+      rejected = true
+      lastSkipReason = quality.reason ?: "quality_gate"
+     }
+    }
+    if (rejected && lastSkipReason.startsWith("placeholder")) {
+     // The offline translator dropped or moved a placeholder. Translate around the placeholders
+     // instead of giving up, so the string is rescued with its placeholder intact.
+     runRecoverableLocalizationStep(onFailure = { }) {
+      val fallback = translateAroundPlaceholders(source) { part -> translate(part) }
+      if (fallback != null) {
+       restored = fallback
+       rejected = false
+      }
+     }
+    }
+    return if (rejected) null else restored
+   }
+
+   sources.forEachIndexed { index, (name, source) ->
+    // Some entries are glossary hits or already localized and may not suspend;
+    // check cancellation on every iteration, not only inside the translator.
+    currentCoroutineContext().ensureActive()
+    val existing = packageBlock.getEntry(arabicConfig, "string", name)
+    if (existing != null && !existing.isNull()) {
+     existingArabic++
+     onProgress(index + 1, totalUnits)
+     return@forEachIndexed
+    }
+    if (source.any { it in '\u0600'..'\u06FF' }) {
+     skipped++
+     countSkip("already_arabic_source")
+     onProgress(index + 1, totalUnits)
+     return@forEachIndexed
+    }
+    val restored = translateOrNull(source)
+    if (restored == null) {
+     skipped++
+     countSkip(lastSkipReason)
+    } else {
+     packageBlock.getOrCreate(arabicConfig, "string", name).setValueAsString(restored)
+     translated++
+    }
+    onProgress(index + 1, totalUnits)
+   }
+
+   // Phase 2: plurals and string-array bags. Arabic plurals get ALL six CLDR
+   // quantity keys filled from the translated singular/plural pair through
+   // ArabicPluralRules.pickText: zero/two/few/many deliberately reuse the
+   // plural translation (no fake dual/zero inflection), matching the gettext
+   // path's documented policy.
+   var bagItemsDone = 0
+   for (bag in bagSources) {
+    currentCoroutineContext().ensureActive()
+    val existing = packageBlock.getEntry(arabicConfig, bag.typeName, bag.name)
+    if (existing != null && !existing.isNull()) {
+     existingArabic += bag.items.size
+     bagItemsDone += bag.items.size
+     onProgress(sources.size + bagItemsDone, totalUnits)
+     continue
+    }
+    val target = packageBlock.getOrCreate(arabicConfig, bag.typeName, bag.name)
+    target.ensureComplex(true)
+    val mapArray = target.getResValueMapArray()
+    if (bag.typeName == "plurals") {
+     val sourceByKey = bag.items.toMap()
+     val singularSource = sourceByKey[ArabicPluralBagKeys.ONE] ?: sourceByKey[ArabicPluralBagKeys.OTHER]
+     val pluralSource = sourceByKey[ArabicPluralBagKeys.OTHER] ?: singularSource
+     if (singularSource == null || pluralSource == null) {
+      skipped += bag.items.size
+      countSkip("incomplete_bag", bag.items.size)
+      bagItemsDone += bag.items.size
+      onProgress(sources.size + bagItemsDone, totalUnits)
+      continue
+     }
+     val singular = translateOrNull(singularSource)
+     val plural = if (pluralSource == singularSource) singular else translateOrNull(pluralSource)
+     if (singular == null || plural == null) {
+      skipped += bag.items.size
+      countSkip(lastSkipReason, bag.items.size)
+      bagItemsDone += bag.items.size
+      onProgress(sources.size + bagItemsDone, totalUnits)
+      continue
+     }
+     translated += bag.items.size
+     if (targetLanguage != "ar") {
+      // Latin-script targets keep the source bag's own quantity keys: Turkish
+      // and Spanish have one/other, not Arabic's six categories.
+      for ((key, sourceText) in bag.items) {
+       currentCoroutineContext().ensureActive()
+       val value = translateOrNull(sourceText) ?: sourceText
+       val bagItem = mapArray.createNext()
+       bagItem.setNameId(key)
+       bagItem.setValueAsString(value)
+      }
+      bagItemsDone += bag.items.size
+      onProgress(sources.size + bagItemsDone, totalUnits)
+      continue
+     }
+     for (category in ArabicPluralRules.Category.values()) {
+      val bagItem = mapArray.createNext()
+      bagItem.setNameId(ArabicPluralBagKeys.keyFor(category))
+      bagItem.setValueAsString(ArabicPluralRules.pickText(category, singular, plural))
+     }
+     bagItemsDone += bag.items.size
+     onProgress(sources.size + bagItemsDone, totalUnits)
+    } else {
+     // string-array: every item keeps its source bag key so indices line up;
+     // an item the quality gate rejects falls back to the source text (a bag
+     // must stay complete) and counts as skipped.
+     for ((key, sourceText) in bag.items) {
+      currentCoroutineContext().ensureActive()
+      val bagItem = mapArray.createNext()
+      bagItem.setNameId(key)
+      if (sourceText.isBlank() || sourceText.any { it in '\u0600'..'\u06FF' }) {
+       bagItem.setValueAsString(sourceText)
+       skipped++
+       countSkip(if (sourceText.isBlank()) "blank_source" else "already_arabic_source")
+      } else {
+       val restored = translateOrNull(sourceText)
+       if (restored == null) {
+        bagItem.setValueAsString(sourceText)
+        skipped++
+        countSkip(lastSkipReason)
+       } else {
+        bagItem.setValueAsString(restored)
+        translated++
+       }
+      }
+      bagItemsDone++
+      onProgress(sources.size + bagItemsDone, totalUnits)
+     }
+    }
+   }
+   require(translated > 0) { "لم تُترجم أي قيمة. راجع اللغة المصدر ونموذج الترجمة." }
+
+   module.refreshTable()
+   module.setApkSignatureBlock(null)
+   val oldSignatureFiles = module.getInputSources().map { it.getAlias() }.filter { path ->
+    path.startsWith("META-INF/", ignoreCase = true) &&
+     listOf(".RSA", ".DSA", ".EC", ".SF", ".MF").any { path.endsWith(it, ignoreCase = true) }
+   }
+   oldSignatureFiles.forEach { module.removeInputSource(it) }
+   unsignedApk.parentFile?.mkdirs()
+   module.writeApk(unsignedApk)
+
+   return AndroidLocalizationReport(packageName, totalUnits, translated, existingArabic, skipped, unsignedApk, skipReasons.toMap())
+  } finally {
+   module.close()
+  }
+ }
+
+ private fun findPackage(table: TableBlock, packageName: String): PackageBlock? {
+  for (packageBlock in table) {
+   if (packageBlock.getName() == packageName) return packageBlock
+  }
+  return null
+ }
+}
+
+
+/**
+ * High-confidence exact UI labels that should not depend on model wording.
+ * This is deliberately exact-match only: sentences and game-specific prose
+ * continue through the offline translator instead of receiving a bad substring
+ * replacement.
+ */
+internal object ArabicUiGlossary {
+    /** Term source for the phrase term base (full-coverage composition). */
+    val terms: Map<String, String> get() = exactTranslations
+
+    private val exactTranslations = mapOf(
+        "create" to "إنشاء",
+        "play" to "العب",
+        "quit" to "خروج",
+        "exit" to "خروج",
+        "options" to "خيارات",
+        "about" to "حول",
+        "resume" to "استئناف",
+        "pause" to "إيقاف مؤقت",
+        "credits" to "فريق العمل",
+        "mods" to "إضافات",
+        "join game" to "انضم للعبة",
+        "new game" to "لعبة جديدة",
+        "settings" to "الإعدادات",
+        "easy" to "سهل",
+        "medium" to "متوسط",
+        "hard" to "صعب",
+        "ng" to "دون تخمين",
+        "nf" to "دون أعلام",
+        "beginner" to "مبتدئ",
+        "intermediate" to "متوسط",
+        "expert" to "خبير",
+        "more info" to "مزيد من المعلومات",
+        "more information" to "مزيد من المعلومات",
+        "support minesweeper" to "دعم كاسحة الألغام",
+        "minesweeper" to "كاسحة الألغام",
+        "add mode" to "إضافة وضع",
+        "edit mode" to "تعديل الوضع",
+        "create anyway" to "إنشاء على أي حال",
+        "use existing" to "استخدام الموجود",
+        "no guess mode" to "وضع دون تخمين",
+        "no flag mode" to "وضع دون أعلام",
+        "continue" to "متابعة",
+        "back" to "رجوع",
+        "save" to "حفظ",
+        "add" to "إضافة",
+        "edit" to "تعديل",
+        "delete" to "حذف",
+        "cancel" to "إلغاء",
+        "close" to "إغلاق",
+        "open" to "فتح",
+        "apply" to "تطبيق",
+        "mode" to "الوضع",
+        "name" to "الاسم",
+        "width" to "العرض",
+        "height" to "الارتفاع",
+        "mines" to "الألغام"
+    )
+
+    fun translateExact(source: String): String? =
+        exactTranslations[source.trim().lowercase(Locale.ROOT)]
+}

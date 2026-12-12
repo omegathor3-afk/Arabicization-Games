@@ -1,0 +1,114 @@
+name: ARABIFY demo before/after CI
+# One real game, one pipeline, the same two screens before and after: the
+# untouched Mindustry main menu and settings in English, then the engine's own
+# localized build on those screens in Arabic, reached by the same taps.
+on:
+ push:
+  branches: ["feat/unity-mono-streamingassets"]
+  paths:
+   - ".github/workflows/arabify-demo-before-after.yml"
+   - ".github/scripts/run-demo-before-after.sh"
+ workflow_dispatch:
+concurrency:
+ group: arabify-demo-${{ github.ref }}
+ cancel-in-progress: true
+permissions:
+ contents: read
+jobs:
+ demo-before-after:
+  runs-on: ubuntu-latest
+  permissions:
+   contents: write
+  timeout-minutes: 60
+  steps:
+   - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+   - name: Verify screenshot privacy
+     run: python3 .github/scripts/test-screenshot-privacy.py
+   - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+     with:
+      distribution: temurin
+      java-version: "17"
+   - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+     with:
+      gradle-version: "8.13"
+   - name: Download pinned Mindustry APK from F-Droid
+     run: |
+      set -euo pipefail
+      mkdir -p build/test-game
+      curl --fail --location --retry 3 --retry-all-errors "https://f-droid.org/repo/io.anuke.mindustry_1115.apk" --output build/test-game/mindustry.apk
+      printf '%s  %s\n' '64bf33842d8f5495656c44868ea3d11ca5998bf6e36bbb428064dcc58c2e9f44' build/test-game/mindustry.apk | sha256sum --check -
+   - name: Build app and instrumentation test APKs
+     run: gradle assembleDebug assembleDebugAndroidTest
+   - name: Enable KVM access
+     run: |
+      echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+      sudo udevadm control --reload-rules
+      sudo udevadm trigger --name-match=kvm
+   - name: Capture the English screens, then the engine's Arabic build of the same screens
+     uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+     with:
+      # google_apis_playstore ships the Play Store, which the ML Kit Arabic
+      # model download requires; the plain google_apis image failed it before.
+      api-level: 35
+      target: google_apis_playstore
+      arch: x86_64
+      profile: pixel_5
+      disable-linux-hw-accel: false
+      pre-emulator-launch-script: |
+       adb kill-server || true
+       adb start-server
+       adb devices
+      emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+      disable-animations: true
+      script: |
+       bash .github/scripts/run-demo-before-after.sh
+   - name: Publish open-source screenshots (off unless .github/screenshot-publish.txt says so)
+     if: always()
+     env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: bash .github/scripts/publish-open-source-screenshots.sh mindustry build/demo
+   - name: Publish the Arabic APK and the app report to the evidence branch
+     if: always()
+     env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      set -uo pipefail
+      if [[ ! -s build/demo/mindustry-arabic-real.apk ]]; then
+        echo "::notice::no localized APK to publish"
+        exit 0
+      fi
+      WORK="$(mktemp -d)"
+      URL="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+      git clone --quiet --depth 1 --branch ci-screenshots "$URL" "$WORK/repo" 2>/dev/null || {
+        git init --quiet "$WORK/repo"
+        git -C "$WORK/repo" checkout --quiet --orphan ci-screenshots
+      }
+      DEST="$WORK/repo/mindustry/${GITHUB_SHA:0:7}"
+      mkdir -p "$DEST"
+      cp build/demo/mindustry-arabic-real.apk "$DEST/mindustry-arabic.apk"
+      [[ -s build/demo/mindustry-report-real.txt ]] && cp build/demo/mindustry-report-real.txt "$DEST/mindustry-report.txt"
+      git -C "$WORK/repo" add -A
+      if ! git -C "$WORK/repo" -c user.name="Instinct Agent" -c user.email="instinct-agent@users.noreply.github.com" commit --quiet -m "demo(apk): Arabic Mindustry APK and app report for ${GITHUB_SHA:0:7}"; then
+        echo "::notice::nothing new to publish"
+        exit 0
+      fi
+      for attempt in 1 2 3 4; do
+        if git -C "$WORK/repo" push --quiet "$URL" HEAD:refs/heads/ci-screenshots; then
+          echo "::notice::APK-PUBLISHED branch ci-screenshots path mindustry/${GITHUB_SHA:0:7}/mindustry-arabic.apk"
+          exit 0
+        fi
+        git -C "$WORK/repo" fetch --quiet "$URL" ci-screenshots && git -C "$WORK/repo" -c user.name="Instinct Agent" -c user.email="instinct-agent@users.noreply.github.com" rebase --quiet FETCH_HEAD || true
+        sleep $((attempt * 3))
+      done
+      echo "::warning::publishing the APK to ci-screenshots failed after 4 attempts (CI result unaffected)"
+   - name: Upload demo evidence
+     if: always()
+     uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+     with:
+      name: arabify-demo-before-after
+      path: |
+       build/demo/
+       build/test-game/localized/real/
+       app/build/outputs/androidTest-results/connected/
+      if-no-files-found: warn
+      retention-days: 14
