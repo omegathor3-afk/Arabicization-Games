@@ -105,3 +105,14 @@ The Gradle `testDebugUnitTest` step completed successfully. Its XML report was n
 ## Self-review
 
 This audit made no runtime-code changes. The only verified product claims are those tied to the exact-head artifacts and test logs above. A successful Android CI run is not equivalent to product completion, and the passing Split APK test still exposes a PackageInstaller/emulator reliability anomaly.
+
+
+### Parsed emulator XML for pinned game workflows
+
+The downloaded XML files from the exact-SHA artifacts each report one instrumentation test with zero failures, errors, or skips:
+- Minesweeper Android Native localization: 1 / 0 / 0 / 0.
+- Andor's Trail resource workflow: 1 / 0 / 0 / 0.
+- Mindustry locale-slot workflow: 1 / 0 / 0 / 0.
+- Unciv locale-slot workflow: 1 / 0 / 0 / 0.
+
+The artifacts' ZIP containers also passed integrity checks. These are four separate emulator fixture/game-path checks, not evidence of a general-purpose translator for arbitrary APKs.
