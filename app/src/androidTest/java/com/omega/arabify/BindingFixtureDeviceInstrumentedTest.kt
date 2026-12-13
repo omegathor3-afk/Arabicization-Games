@@ -114,12 +114,12 @@ class BindingFixtureDeviceInstrumentedTest {
                     ?.replace("<", "&lt;")
                     ?.replace(">", "&gt;")
                     .orEmpty()
-            output.append("<node text=\\"").append(escaped(node.text))
-                .append("\\" content-desc=\\"").append(escaped(node.contentDescription))
-                .append("\\" resource-id=\\"").append(escaped(node.viewIdResourceName))
-                .append("\\" bounds=\\"[")
+            output.append("<node text=").append('"').append(escaped(node.text))
+                .append('"').append(" content-desc=").append('"').append(escaped(node.contentDescription))
+                .append('"').append(" resource-id=").append('"').append(escaped(node.viewIdResourceName))
+                .append('"').append(" bounds=").append('"').append('[')
                 .append(bounds.left).append(',').append(bounds.top).append("][")
-                .append(bounds.right).append(',').append(bounds.bottom).append("]\\">")
+                .append(bounds.right).append(',').append(bounds.bottom).append(']').append('"').append('>')
             for (index in 0 until node.childCount) {
                 node.getChild(index)?.let(::appendNode)
             }
