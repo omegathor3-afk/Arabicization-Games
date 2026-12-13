@@ -99,16 +99,35 @@ class BindingFixtureDeviceInstrumentedTest {
     }
 
     private fun dumpHierarchy(): String {
-        // UiAutomation.dumpWindowHierarchy is not part of the public API exposed by
-        // the AndroidX test/runtime versions pinned by this project. Use the stable
-        // shell uiautomator command and read its output in the same shell invocation.
-        // Keeping the dump in /sdcard avoids depending on the instrumentation app's
-        // private cache path being writable by the shell process.
-        return runCatching {
-            runShell("uiautomator dump /sdcard/arabify-binding-hierarchy.xml >/dev/null 2>&1; cat /sdcard/arabify-binding-hierarchy.xml 2>/dev/null")
-                .takeIf { it.contains("<hierarchy") }
-                .orEmpty()
-        }.getOrDefault("")
+        // Read the active accessibility tree directly. Shell-based uiautomator dumps
+        // can return an empty document on headless API-35 emulators even while the
+        // activity is visible; querying UiAutomation avoids filesystem and shell races.
+        val root = InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow
+            ?: return ""
+        val output = StringBuilder("<hierarchy>")
+        fun appendNode(node: android.view.accessibility.AccessibilityNodeInfo) {
+            val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+            fun escaped(value: CharSequence?): String =
+                value?.toString()
+                    ?.replace("&", "&amp;")
+                    ?.replace("\"", "&quot;")
+                    ?.replace("<", "&lt;")
+                    ?.replace(">", "&gt;")
+                    .orEmpty()
+            output.append("<node text=\\"").append(escaped(node.text))
+                .append("\\" content-desc=\\"").append(escaped(node.contentDescription))
+                .append("\\" resource-id=\\"").append(escaped(node.viewIdResourceName))
+                .append("\\" bounds=\\"[")
+                .append(bounds.left).append(',').append(bounds.top).append("][")
+                .append(bounds.right).append(',').append(bounds.bottom).append("]\\">")
+            for (index in 0 until node.childCount) {
+                node.getChild(index)?.let(::appendNode)
+            }
+            output.append("</node>")
+        }
+        appendNode(root)
+        output.append("</hierarchy>")
+        return output.toString()
     }
 
     private fun waitForText(expected: String, timeoutMs: Long = 15_000): String {
