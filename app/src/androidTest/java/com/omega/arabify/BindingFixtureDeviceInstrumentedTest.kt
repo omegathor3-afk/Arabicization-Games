@@ -99,16 +99,14 @@ class BindingFixtureDeviceInstrumentedTest {
     }
 
     private fun dumpHierarchy(): String {
-        // Use UiAutomation's direct dump API instead of shelling out to uiautomator.
-        // On API 35 the shell command can return before the hierarchy is idle, or fail
-        // to read its /sdcard output even though the activity is visible. The direct
-        // API writes into the instrumentation app's private cache and avoids that race.
-        val output = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "binding-hierarchy.xml")
+        // UiAutomation.dumpWindowHierarchy is not part of the public API exposed by
+        // the AndroidX test/runtime versions pinned by this project. Use the stable
+        // shell uiautomator command and read its output in the same shell invocation.
+        // Keeping the dump in /sdcard avoids depending on the instrumentation app's
+        // private cache path being writable by the shell process.
         return runCatching {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.dumpWindowHierarchy(output)
-            output.takeIf { it.isFile && it.length() > 0L }
-                ?.readText(Charsets.UTF_8)
-                ?.takeIf { it.contains("<hierarchy") }
+            runShell("uiautomator dump /sdcard/arabify-binding-hierarchy.xml >/dev/null 2>&1; cat /sdcard/arabify-binding-hierarchy.xml 2>/dev/null")
+                .takeIf { it.contains("<hierarchy") }
                 .orEmpty()
         }.getOrDefault("")
     }
