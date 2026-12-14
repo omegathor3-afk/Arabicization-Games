@@ -88,8 +88,10 @@ class UnityMonoPipelineInstrumentedTest {
         val translator = OfflineArabicTranslator(context)
         try {
             val report = withTimeout(12 * 60 * 1000L) {
-                translator.prepareForOfflineUse(requireWifi = false)
-                Log.i(tag, "Model ready; disabling network before translation")
+                check(translator.prepareBundledEngine()) {
+                    "Bundled Bergamot model failed its integrity/load/smoke check"
+                }
+                Log.i(tag, "Bundled model ready; disabling network before translation")
                 try {
                     runShell(instrumentation, "svc wifi disable")
                     runShell(instrumentation, "svc data disable")
@@ -113,6 +115,7 @@ class UnityMonoPipelineInstrumentedTest {
             }
             Log.i(tag, "Localized ${report.stringsTranslated} strings, bundle share=${report.bundleStringsTranslated}")
             assertTrue("No strings translated on device", report.stringsTranslated > 0)
+            assertEquals("Localization did not use the bundled offline engine", "bundled-bergamot", translator.lastEngine)
             assertNotNull("Bundle stage did not run", report.bundleStringsTranslated)
             assertTrue("No bundled strings translated", (report.bundleStringsTranslated ?: 0) > 0)
             assertTrue("Signed APK missing", signed.isFile && signed.length() > 0L)
