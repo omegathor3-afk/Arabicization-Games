@@ -33,7 +33,7 @@ class BindingFixtureDeviceInstrumentedTest {
 
     private val fixtureTranslations = mapOf(
         "Binding fixture" to "fixture الربط",
-        "Open the door" to "افتح الباب",
+        "OPEN THE DOOR" to "افتح الباب",
         "Nothing pressed yet." to "لم يُضغط شيء بعد.",
         "The interact action fired." to "تم تفعيل أمر التفاعل.",
     )
@@ -169,6 +169,7 @@ class BindingFixtureDeviceInstrumentedTest {
 
     @Test
     fun theArabicFixtureBuildShowsTheTranslatedLabelAndFiresTheAction() {
+        assertEquals("case-sensitive fixture label mapping must preserve its leading icon", "👆 افتح الباب", translate("👆 OPEN THE DOOR"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val work = File(instrumentation.targetContext.cacheDir, "binding-fixture")
         work.mkdirs()
