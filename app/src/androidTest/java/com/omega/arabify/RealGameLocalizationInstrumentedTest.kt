@@ -57,13 +57,13 @@ class RealGameLocalizationInstrumentedTest {
         unsigned.delete()
         val translator = OfflineArabicTranslator(context)
         try {
-            // Firebase/CI test devices may expose an internet-capable transport
-            // without reporting it as Wi-Fi. The app's normal UI keeps Wi-Fi-only
-            // model downloads; this test permits the available test-device network.
-            Log.i("RealGameLocalization", "Downloading English-Arabic ML Kit model")
+            // Exercise the bundled first-install engine, not an ML Kit model download.
+            // The separate model-download flow is covered by its own tests; this game
+            // localization proof must be deterministic and must still work offline.
+            Log.i("RealGameLocalization", "Preparing bundled English-Arabic engine")
             val report = withTimeout(12 * 60 * 1000L) {
-                translator.prepareForOfflineUse(requireWifi = false)
-                Log.i("RealGameLocalization", "Model ready; disabling network before translation")
+                check(translator.prepareBundledEngine()) { "Bundled Bergamot model failed its integrity/load/smoke check" }
+                Log.i("RealGameLocalization", "Bundled model ready; disabling network before translation")
                 try {
                     runShell(instrumentation, "svc wifi disable")
                     runShell(instrumentation, "svc data disable")
@@ -98,6 +98,7 @@ class RealGameLocalizationInstrumentedTest {
 
             assertTrue("No Android strings were discovered in the game APK", report.discoveredStrings > 0)
             assertTrue("No game strings were translated", report.translatedStrings > 0)
+            assertEquals("Localization did not use the bundled offline engine", "bundled-bergamot", translator.lastEngine)
             assertTrue("The translated APK was not created", output.isFile && output.length() > 0L)
 
             val module = ApkModule.loadApkFile(output)
