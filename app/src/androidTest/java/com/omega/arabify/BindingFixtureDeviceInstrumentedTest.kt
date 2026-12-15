@@ -40,8 +40,14 @@ class BindingFixtureDeviceInstrumentedTest {
 
     private fun translate(source: String): String {
         val prose = source.trim()
-        val match = fixtureTranslations.entries.firstOrNull { prose.contains(it.key) } ?: return prose
-        return prose.replace(match.key, match.value)
+        // Resource text can be title-cased or uppercased by a game's build pipeline.
+        // Match the known phrase without case sensitivity, but preserve the source prefix
+        // (for example the [interact] binding) and all surrounding text byte-for-byte.
+        val match = fixtureTranslations.entries.firstNotNullOfOrNull { entry ->
+            val start = prose.indexOf(entry.key, ignoreCase = true)
+            if (start < 0) null else Triple(start, entry.key, entry.value)
+        } ?: return prose
+        return prose.replaceRange(match.first, match.first + match.second.length, match.third)
     }
 
     private fun runShell(command: String): String {
@@ -169,7 +175,8 @@ class BindingFixtureDeviceInstrumentedTest {
 
     @Test
     fun theArabicFixtureBuildShowsTheTranslatedLabelAndFiresTheAction() {
-        assertEquals("case-sensitive fixture label mapping must preserve its leading icon", "👆 افتح الباب", translate("👆 OPEN THE DOOR"))
+        assertEquals("title-case fixture labels must translate while preserving the binding", "[interact] افتح الباب", translate("[interact] Open the door"))
+        assertEquals("uppercase fixture labels must translate while preserving the leading icon", "👆 افتح الباب", translate("👆 OPEN THE DOOR"))
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val work = File(instrumentation.targetContext.cacheDir, "binding-fixture")
         work.mkdirs()
