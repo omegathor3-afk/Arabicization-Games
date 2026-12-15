@@ -2,6 +2,9 @@ package com.omega.fixture.binding;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Build;
+import android.app.LocaleManager;
+import android.os.LocaleList;
 import android.widget.Button;
 import android.widget.TextView;
 
@@ -19,6 +22,16 @@ public class BindingActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // The APK localizer adds an -ar resource configuration. Select Arabic as this
+        // fixture app's locale so the device test verifies Android resource resolution,
+        // rather than accidentally exercising the English default on an English emulator.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            LocaleManager localeManager = getSystemService(LocaleManager.class);
+            if (localeManager != null && !"ar".equals(localeManager.getApplicationLocales().getLanguage(0))) {
+                localeManager.setApplicationLocales(LocaleList.forLanguageTags("ar"));
+                return; // LocaleManager recreates the activity with the Arabic resources.
+            }
+        }
         setContentView(R.layout.activity_binding);
         Button button = findViewById(R.id.binding_button);
         TextView result = findViewById(R.id.binding_result);
