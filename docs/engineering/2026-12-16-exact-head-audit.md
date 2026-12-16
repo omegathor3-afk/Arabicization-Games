@@ -26,7 +26,7 @@ The Android job's Gradle log confirms `:app:testDebugUnitTest` completed and Gra
 
 - The exact-head Android CI log explicitly reports the bundled first-install test passed on a clean Android 15 x86_64 emulator with airplane mode enabled, Wi-Fi/mobile data disabled, and zero internet-capable networks.
 - The exact-head Split APK set rebuild/sign/install step completed successfully on Android 15 x86_64.
-- The exact-head real-game localization step completed and produced a 1080x2340 screenshot (135,155 bytes). The test is a controlled Android Native resources game fixture, not proof of arbitrary-game compatibility.
+- The exact-head real-game localization step completed and produced a 1080x2340 screenshot (130,155 bytes). The test is a controlled Android Native resources game fixture, not proof of arbitrary-game compatibility.
 - The APK verification log reports v2 signature verification true for the initial Debug APK. The later localized game APK reports v1, v2 and v3 verification true.
 - The Debug APK artifact was 68,975,973 bytes and was uploaded as artifact 15646766554. Its retention ended at 2026-12-16 19:48 UTC; at this audit time it is no longer safely assumed downloadable. It was not independently downloaded and inspected in this run. No APK from a newer SHA is available.
 - No physical-device test is evidenced. Emulator evidence must not be presented as phone compatibility.
