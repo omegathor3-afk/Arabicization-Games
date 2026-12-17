@@ -1,0 +1,8 @@
+gamePackage=com.joeld.minesweeper
+discoveredStrings=322
+translatedStrings=199
+arabicStringResources=306
+new_gameArabic=لعبة جديدة
+create_modeArabic=إنشاء
+no_guess_shortArabic=دون تخمين
+signatureVerified=true
