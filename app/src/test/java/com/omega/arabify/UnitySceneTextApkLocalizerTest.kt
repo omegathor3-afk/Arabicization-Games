@@ -88,6 +88,48 @@ class UnitySceneTextApkLocalizerTest {
         }
     }
 
+    @Test fun sceneTranslationRestoresProtectedPlaceholdersAfterArabicShaping() {
+        val source = "Player {player} has %1\\$d coins"
+        val result = runBlocking {
+            UnitySceneTextApkLocalizer.translateAndShapeSafely(source) { protected ->
+                val markers = MarkerPattern.findAll(protected).map { it.value }.toList()
+                assertEquals(2, markers.size)
+                "لديك ${markers[0]} وعددها ${markers[1]}"
+            }
+        }
+        assertNotNull(result)
+        assertTrue(result!!.contains("{player}"))
+        assertTrue(result.contains("%1\\$d"))
+        assertFalse(MarkerPattern.containsMatchIn(result))
+    }
+
+    @Test fun sceneTranslationRejectsLostOrDuplicatedPlaceholders() {
+        val source = "Player {player} has %1\\$d coins"
+        val lost = runBlocking {
+            UnitySceneTextApkLocalizer.translateAndShapeSafely(source) { "لديك عدد من العملات" }
+        }
+        val duplicated = runBlocking {
+            UnitySceneTextApkLocalizer.translateAndShapeSafely(source) { protected ->
+                val marker = MarkerPattern.find(protected)!!.value
+                "لديك $marker $marker"
+            }
+        }
+        assertNull(lost)
+        assertNull(duplicated)
+    }
+
+    @Test fun sceneTranslationSkipsMarkupWithoutCallingTranslator() {
+        var called = false
+        val result = runBlocking {
+            UnitySceneTextApkLocalizer.translateAndShapeSafely("Hello <b>{player}</b>") {
+                called = true
+                "مرحبا"
+            }
+        }
+        assertNull(result)
+        assertFalse(called)
+    }
+
     @Test fun localizesScenesPackedInsideDataUnity3d() {
         val dir = createTempDir("arabify-scene-stage")
         val managersBytes = UnityTestFixtures.serializedSceneV17(scripts, emptyList())
