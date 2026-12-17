@@ -89,7 +89,7 @@ class UnitySceneTextApkLocalizerTest {
     }
 
     @Test fun sceneTranslationRestoresProtectedPlaceholdersAfterArabicShaping() {
-        val source = "Player {player} has %1\\$d coins"
+        val source = "Player {player} has %1\$d coins"
         val result = runBlocking {
             UnitySceneTextApkLocalizer.translateAndShapeSafely(source) { protected ->
                 val markers = MarkerPattern.findAll(protected).map { it.value }.toList()
@@ -99,12 +99,12 @@ class UnitySceneTextApkLocalizerTest {
         }
         assertNotNull(result)
         assertTrue(result!!.contains("{player}"))
-        assertTrue(result.contains("%1\\$d"))
+        assertTrue(result.contains("%1\$d"))
         assertFalse(MarkerPattern.containsMatchIn(result))
     }
 
     @Test fun sceneTranslationRejectsLostOrDuplicatedPlaceholders() {
-        val source = "Player {player} has %1\\$d coins"
+        val source = "Player {player} has %1\$d coins"
         val lost = runBlocking {
             UnitySceneTextApkLocalizer.translateAndShapeSafely(source) { "لديك عدد من العملات" }
         }
