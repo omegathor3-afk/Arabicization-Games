@@ -74,6 +74,10 @@ internal object UnitySceneTextApkLocalizer {
                     PlaceholderProtector.countOccurrences(source, token)
             }
         ) return null
+        // Identity echoes are not localization work. Treat them as skipped so
+        // a scene containing only unchanged English never produces a needless
+        // APK rewrite or a misleading non-null localization report.
+        if (restored == source) return null
         return restored
     }
 
