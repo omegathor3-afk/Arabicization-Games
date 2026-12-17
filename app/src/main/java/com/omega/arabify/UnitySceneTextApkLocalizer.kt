@@ -51,6 +51,32 @@ internal object UnitySceneTextApkLocalizer {
     private const val MAX_TOTAL_REBUILT_BYTES = 2L * 1024L * 1024L * 1024L
     private const val MAX_SINGLE_REBUILT_ENTRY_BYTES = 512L * 1024L * 1024L
 
+    /**
+     * Protect runtime placeholders before translation and shaping. Markup is
+     * deliberately skipped: the current visual-order shaper cannot preserve
+     * paired tag nesting when it reorders segments.
+     */
+    internal suspend fun translateAndShapeSafely(
+        source: String,
+        translate: suspend (String) -> String,
+    ): String? {
+        if (Regex("""<[^>]*>|\\[[^]\\n]{0,64}\\]""").containsMatchIn(source)) return null
+        val protected = PlaceholderProtector.protect(source)
+        val translated = translate(protected.text)
+        if (!TranslationQualityGate.review(protected.text, translated, protected.markers).accepted) {
+            return null
+        }
+        val shaped = ArabicShaper.toVisual(translated)
+        val restored = PlaceholderProtector.restore(shaped, protected, isolateInArabic = false)
+        if (MarkerPattern.containsMatchIn(restored)) return null
+        if (protected.tokens.any { token ->
+                PlaceholderProtector.countOccurrences(restored, token) !=
+                    PlaceholderProtector.countOccurrences(source, token)
+            }
+        ) return null
+        return restored
+    }
+
     suspend fun tryLocalizeScenesInApk(
         inputApk: File,
         outputApk: File,
@@ -160,14 +186,12 @@ internal object UnitySceneTextApkLocalizer {
                             skipped++
                             return@forEach
                         }
-                        val translatedText = translate(entry.value)
-                        if (translatedText.isBlank() || translatedText == entry.value ||
-                            !isWritableText(translatedText)
-                        ) {
+                        val safeText = translateAndShapeSafely(entry.value, translate)
+                        if (safeText == null || !isWritableText(safeText)) {
                             skipped++
                             return@forEach
                         }
-                        replacements[entry.pathId] = ArabicShaper.toVisual(translatedText)
+                        replacements[entry.pathId] = safeText
                         translated++
                     }
                     if (replacements.isNotEmpty()) {
@@ -412,14 +436,12 @@ internal object UnitySceneTextApkLocalizer {
                     skipped++
                     return@forEach
                 }
-                val translatedText = translate(entry.value)
-                if (translatedText.isBlank() || translatedText == entry.value ||
-                    !isWritableText(translatedText)
-                ) {
+                val safeText = translateAndShapeSafely(entry.value, translate)
+                if (safeText == null || !isWritableText(safeText)) {
                     skipped++
                     return@forEach
                 }
-                sceneReplacements[entry.pathId] = ArabicShaper.toVisual(translatedText)
+                sceneReplacements[entry.pathId] = safeText
                 translated++
             }
             if (sceneReplacements.isEmpty()) {
