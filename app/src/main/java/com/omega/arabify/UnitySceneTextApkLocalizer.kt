@@ -60,7 +60,7 @@ internal object UnitySceneTextApkLocalizer {
         source: String,
         translate: suspend (String) -> String,
     ): String? {
-        if (Regex("""<[^>]*>|\\[[^]\\n]{0,64}\\]""").containsMatchIn(source)) return null
+        if (Regex("""<[^>]*>|\[[^\]\n]{0,64}\]""").containsMatchIn(source)) return null
         val protected = PlaceholderProtector.protect(source)
         val translated = translate(protected.text)
         if (!TranslationQualityGate.review(protected.text, translated, protected.markers).accepted) {
