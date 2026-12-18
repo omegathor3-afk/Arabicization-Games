@@ -66,6 +66,10 @@ internal object UnitySceneTextApkLocalizer {
         if (!TranslationQualityGate.review(protected.text, translated, protected.markers).accepted) {
             return null
         }
+        // Detect an identity echo before visual-order shaping. Shaping an
+        // unchanged English source can reverse it, which must not be mistaken
+        // for a successful translation or trigger an unnecessary APK rewrite.
+        if (translated == protected.text) return null
         val shaped = ArabicShaper.toVisual(translated)
         val restored = PlaceholderProtector.restore(shaped, protected, isolateInArabic = false)
         if (MarkerPattern.containsMatchIn(restored)) return null
