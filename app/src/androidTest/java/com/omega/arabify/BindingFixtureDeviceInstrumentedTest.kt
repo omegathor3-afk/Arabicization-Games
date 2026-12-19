@@ -203,7 +203,17 @@ class BindingFixtureDeviceInstrumentedTest {
         }
         ApkSigningService.signAndVerify(context, unsigned, arabic)
         installFixtureWithPackageInstaller(context, arabic)
-        runShell("am start -W -n $fixtureActivity")
+        // Resolve the launchable activity from the installed package instead of
+        // hard-coding a component name. Resource rebuilders can rewrite manifest
+        // component names while preserving the package; a stale explicit component
+        // silently leaves the emulator on the launcher and makes the UI assertion
+        // report a misleading translation failure.
+        val launchResult = runShell(
+            "am start -W -a android.intent.action.MAIN " +
+                "-c android.intent.category.LAUNCHER -p $fixturePackage"
+        )
+        assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
+        instrumentation.waitForIdleSync()
 
         val shown = waitForText("افتح الباب")
         assertTrue("the Arabic label never appeared on screen: $shown", shown.contains("افتح الباب"))
