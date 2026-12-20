@@ -217,12 +217,12 @@ class BindingFixtureDeviceInstrumentedTest {
             )
             assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
             instrumentation.waitForIdleSync()
-    
+
             val shown = waitForText("افتح الباب")
             assertTrue("the Arabic label never appeared on screen: $shown", shown.contains("افتح الباب"))
             assertTrue("the raw binding reached the player: $shown", !shown.contains("[interact]"))
             assertTrue("the idle line is missing, so the activity may not be the fixture", shown.contains("لم يُضغط شيء بعد."))
-    
+
             // Resource IDs are not guaranteed to be exposed by every OEM/emulator hierarchy. Prefer them,
             // but fall back to the visible translated label; both paths tap the actual rendered control.
             val centre = nodeCentre(shown, "binding_button")
@@ -231,7 +231,7 @@ class BindingFixtureDeviceInstrumentedTest {
                 ?: error("could not find the translated button bounds in the UI hierarchy: $shown")
             val observedLabel = nodeText(shown, "binding_button").orEmpty().ifBlank { "افتح الباب" }
             runShell("input tap ${centre.first} ${centre.second}")
-    
+
             val afterPress = waitForText("تم تفعيل أمر التفاعل.")
             if (!record) {
                 assertTrue(
@@ -247,8 +247,8 @@ class BindingFixtureDeviceInstrumentedTest {
                 )
             }
             } finally {
-            val uninstall = runShell("pm uninstall $fixturePackage")
-            assertTrue("fixture cleanup failed: $uninstall", uninstall.contains("Success") || uninstall.contains("not installed"))
+            // Cleanup is best-effort so it never masks the original test failure.
+            runCatching { runShell("pm uninstall $fixturePackage") }
         }
     }
 
