@@ -208,42 +208,48 @@ class BindingFixtureDeviceInstrumentedTest {
         // component names while preserving the package; a stale explicit component
         // silently leaves the emulator on the launcher and makes the UI assertion
         // report a misleading translation failure.
-        val launchResult = runShell(
-            "am start -W -a android.intent.action.MAIN " +
-                "-c android.intent.category.LAUNCHER -p $fixturePackage"
-        )
-        assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
-        instrumentation.waitForIdleSync()
-
-        val shown = waitForText("افتح الباب")
-        assertTrue("the Arabic label never appeared on screen: $shown", shown.contains("افتح الباب"))
-        assertTrue("the raw binding reached the player: $shown", !shown.contains("[interact]"))
-        assertTrue("the idle line is missing, so the activity may not be the fixture", shown.contains("لم يُضغط شيء بعد."))
-
-        // Resource IDs are not guaranteed to be exposed by every OEM/emulator hierarchy. Prefer them,
-        // but fall back to the visible translated label; both paths tap the actual rendered control.
-        val centre = nodeCentre(shown, "binding_button")
-            ?: centreOf(shown, "👆 افتح الباب")
-            ?: centreOf(shown, "افتح الباب")
-            ?: error("could not find the translated button bounds in the UI hierarchy: $shown")
-        val observedLabel = nodeText(shown, "binding_button").orEmpty().ifBlank { "افتح الباب" }
-        runShell("input tap ${centre.first} ${centre.second}")
-
-        val afterPress = waitForText("تم تفعيل أمر التفاعل.")
-        if (!record) {
-            assertTrue(
-                "the press did not fire the interact action; the fixture's swap found no binding: $afterPress",
-                afterPress.contains("تم تفعيل أمر التفاعل."),
+        // Always remove the installed fixture, including when launch, hierarchy, or tap assertions fail.
+        // A failed assertion must not poison the next CI retry with an already-installed package.
+        try {
+            val launchResult = runShell(
+                "am start -W -a android.intent.action.MAIN " +
+                    "-c android.intent.category.LAUNCHER -p $fixturePackage"
             )
-        } else {
-            println(
-                "FIXTURE-RECORD translated=${report.translatedStrings} skipped=${report.skippedStrings} " +
-                    "reasons=${report.skipReasons.toSortedMap()} discovered=${report.discoveredStrings} " +
-                    "label=[$observedLabel] afterTap=[${nodeText(afterPress, "binding_result").orEmpty()}] " +
-                    "rawTokenOnScreen=${shown.contains("[interact]")}",
-            )
+            assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
+            instrumentation.waitForIdleSync()
+    
+            val shown = waitForText("افتح الباب")
+            assertTrue("the Arabic label never appeared on screen: $shown", shown.contains("افتح الباب"))
+            assertTrue("the raw binding reached the player: $shown", !shown.contains("[interact]"))
+            assertTrue("the idle line is missing, so the activity may not be the fixture", shown.contains("لم يُضغط شيء بعد."))
+    
+            // Resource IDs are not guaranteed to be exposed by every OEM/emulator hierarchy. Prefer them,
+            // but fall back to the visible translated label; both paths tap the actual rendered control.
+            val centre = nodeCentre(shown, "binding_button")
+                ?: centreOf(shown, "👆 افتح الباب")
+                ?: centreOf(shown, "افتح الباب")
+                ?: error("could not find the translated button bounds in the UI hierarchy: $shown")
+            val observedLabel = nodeText(shown, "binding_button").orEmpty().ifBlank { "افتح الباب" }
+            runShell("input tap ${centre.first} ${centre.second}")
+    
+            val afterPress = waitForText("تم تفعيل أمر التفاعل.")
+            if (!record) {
+                assertTrue(
+                    "the press did not fire the interact action; the fixture's swap found no binding: $afterPress",
+                    afterPress.contains("تم تفعيل أمر التفاعل."),
+                )
+            } else {
+                println(
+                    "FIXTURE-RECORD translated=${report.translatedStrings} skipped=${report.skippedStrings} " +
+                        "reasons=${report.skipReasons.toSortedMap()} discovered=${report.discoveredStrings} " +
+                        "label=[$observedLabel] afterTap=[${nodeText(afterPress, "binding_result").orEmpty()}] " +
+                        "rawTokenOnScreen=${shown.contains("[interact]")}",
+                )
+            }
+            } finally {
+            val uninstall = runShell("pm uninstall $fixturePackage")
+            assertTrue("fixture cleanup failed: $uninstall", uninstall.contains("Success") || uninstall.contains("not installed"))
         }
-        runShell("pm uninstall $fixturePackage")
     }
 
     private companion object {
