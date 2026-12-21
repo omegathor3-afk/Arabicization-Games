@@ -2890,3 +2890,20 @@ Downloaded the `arabify-debug-apk` artifact from Android CI #875 and inspected t
 7. Keep Unity IL2CPP and Unreal PAK/IoStore read-only/unsupported unless their independent adapters and fixture tests pass.
 
 No merge, base-branch change, main update, Release, Production publication, or destructive operation was performed.
+
+## 2026-12-21 ChatGPT: exact-head recheck (no code changes)
+
+Rechecked branch `feat/unity-mono-streamingassets`; the latest Actions runs returned for exact head
+`fa92840bffdca6c11eda5acb33bb7d2c78735c92` are the same SHA audited above. No newer branch commit was exposed by the current GitHub search result, and no source file was changed in this recheck.
+
+- Android CI #875 completed successfully. Its job steps include JVM tests, both Bergamot JNI ABI builds, model staging, Debug APK build and signature verification, first-install airplane-mode translation, the synthetic Split APK install test, real Android-game localization, and `lintDebug`.
+- CodeQL/Gitleaks #1162 completed successfully; the PR-event CodeQL run #1161 also completed successfully.
+- Unciv #390, Andor's Trail #386, and Mindustry #395 completed successfully on the same exact SHA.
+- The Android CI job reported its unit-test-report and APK upload steps as successful. However, the current artifact-list response returned an empty artifact array for Android CI, so this run did not independently download or re-inspect the APK or parse fresh JUnit XML. The 715-test XML totals and APK hash/metadata recorded in the 2026-12-08 section remain the last explicitly documented artifact inspection; do not silently treat them as newly re-verified today.
+- The source inspection confirms `ApkRestoreStatusActivity` logs interpolated PackageInstaller status/message values (not literal escaped interpolation). The older PR-body note is stale, but the source itself is corrected.
+
+### Next gate
+
+The highest-value next implementation gate remains Unity Mono object-level localization and real-player validation (issue #6), not another green CI rerun. Preserve read-only defaults and byte-identical unknown payloads. The current evidence does not establish broad Unity compatibility, a real Unity Player launch on a physical ARM device, or arbitrary split-targeting coverage.
+
+No merge, branch retarget, main update, Release/Production publication, or destructive operation was performed.
