@@ -211,10 +211,9 @@ class BindingFixtureDeviceInstrumentedTest {
         // Always remove the installed fixture, including when launch, hierarchy, or tap assertions fail.
         // A failed assertion must not poison the next CI retry with an already-installed package.
         try {
-            val launchResult = runShell(
-                "am start -W -a android.intent.action.MAIN " +
-                    "-c android.intent.category.LAUNCHER -p $fixturePackage"
-            )
+            // Launch the known fixture Activity explicitly. Launcher intent filters are
+            // not required for this localization proof and may be normalized by aapt.
+            val launchResult = runShell("am start -W -n $fixtureActivity")
             assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
             instrumentation.waitForIdleSync()
 
