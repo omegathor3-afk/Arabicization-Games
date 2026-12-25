@@ -27,9 +27,15 @@ public class BindingActivity extends Activity {
         // rather than accidentally exercising the English default on an English emulator.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             LocaleManager localeManager = getSystemService(LocaleManager.class);
-            if (localeManager != null && !"ar".equals(localeManager.getApplicationLocales().get(0).getLanguage())) {
+            if (localeManager != null) {
+            LocaleList applicationLocales = localeManager.getApplicationLocales();
+            // An empty LocaleList is valid before the user selects an app language.
+            // LocaleList.get(0) returns null in that state, so guard it before getLanguage().
+            if (applicationLocales.isEmpty() || applicationLocales.get(0) == null
+                    || !"ar".equals(applicationLocales.get(0).getLanguage())) {
                 localeManager.setApplicationLocales(LocaleList.forLanguageTags("ar"));
                 return; // LocaleManager recreates the activity with the Arabic resources.
+            }
             }
         }
         setContentView(R.layout.activity_binding);
