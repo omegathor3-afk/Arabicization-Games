@@ -29,6 +29,27 @@ class UnityMonoLocalizerTest {
         assertEquals(UnityRuntimeKind.IL2CPP, UnityMonoPackageDetector.detect(paths))
     }
 
+    @Test fun apkDetectionFailsClosedWhenEntryScanLimitIsExceeded() {
+        val directory = createTempDir(prefix = "arabify-unity-detect-limit-")
+        try {
+            val apk = File(directory, "oversized-directory.apk")
+            ZipOutputStream(apk.outputStream()).use { zip ->
+                zip.putNextEntry(ZipEntry("assets/bin/Data/Managed/Assembly-CSharp.dll"))
+                zip.write(byteArrayOf(1))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("assets/bin/Data/StreamingAssets/extra.txt"))
+                zip.write(byteArrayOf(2))
+                zip.closeEntry()
+            }
+
+            // The first entry alone would suggest Mono, but the detector must
+            // not make a partial/incomplete classification when the limit hits.
+            assertEquals(UnityRuntimeKind.UNKNOWN, UnityMonoPackageDetector.detect(apk, maxEntriesToScan = 1))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun doesNotGuessMonoWhenAssemblyCSharpIsMissing() {
         assertEquals(
             UnityRuntimeKind.UNKNOWN,

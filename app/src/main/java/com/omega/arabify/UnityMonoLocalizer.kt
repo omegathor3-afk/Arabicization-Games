@@ -28,13 +28,27 @@ internal object UnityMonoPackageDetector {
         return if (hasManagedDirectory && hasGameAssembly) UnityRuntimeKind.MONO else UnityRuntimeKind.UNKNOWN
     }
 
-    fun detect(apk: File): UnityRuntimeKind {
+    private const val MAX_PACKAGE_DETECTION_ENTRIES = 100_000
+
+    /**
+     * APK central directories are untrusted input. Keep the path inventory
+     * bounded: an archive with more entries than the detector can inspect is
+     * reported as UNKNOWN rather than allocating an unbounded list or guessing.
+     * The limit can be lowered by tests to exercise the fail-closed path.
+     */
+    fun detect(apk: File, maxEntriesToScan: Int = MAX_PACKAGE_DETECTION_ENTRIES): UnityRuntimeKind {
         require(apk.isFile) { "ملف APK غير موجود." }
+        require(maxEntriesToScan in 1..MAX_PACKAGE_DETECTION_ENTRIES) {
+            "حد فحص عناصر APK غير صالح."
+        }
         return ZipFile(apk).use { zip ->
             val entries = zip.entries()
-            val paths = ArrayList<String>()
+            val paths = ArrayList<String>(minOf(maxEntriesToScan, 4_096))
+            var scanned = 0
             while (entries.hasMoreElements()) {
                 val entry = entries.nextElement()
+                scanned++
+                if (scanned > maxEntriesToScan) return@use UnityRuntimeKind.UNKNOWN
                 if (!entry.isDirectory) paths += entry.name
             }
             detect(paths)
