@@ -257,23 +257,17 @@ internal object ApkSplitSetMetadata {
     }
 
     private fun isValidSplitTypeName(value: String): Boolean {
-        if (value.isEmpty() || value.length > MAX_SPLIT_TYPE_LENGTH || value == "." || value == "..") {
-            return false
+        if (value.isEmpty() || value.length > MAX_SPLIT_TYPE_LENGTH) return false
+        // Split type names are dot-separated identifiers. Every segment must
+        // start with an ASCII letter; reject leading, trailing, or repeated dots.
+        return value.split('.').all { segment ->
+            segment.isNotEmpty() &&
+                segment.first().let { it in 'a'..'z' || it in 'A'..'Z' } &&
+                segment.drop(1).all {
+                    it in 'a'..'z' || it in 'A'..'Z' ||
+                        it in '0'..'9' || it == '_'
+                }
         }
-        var front = true
-        for (character in value) {
-            if (character in 'a'..'z' || character in 'A'..'Z') {
-                front = false
-                continue
-            }
-            if (!front && (character in '0'..'9' || character == '_')) continue
-            if (character == '.') {
-                front = true
-                continue
-            }
-            return false
-        }
-        return true
     }
 
     private fun readOptionalStringAttribute(
