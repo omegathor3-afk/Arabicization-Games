@@ -118,6 +118,23 @@ class ApkSplitSetMetadataTest {
     }
 
     @Test
+    fun rejectsEmptyOrMalformedDottedSplitTypeSegments() {
+        listOf(".abi", "abi.", "abi..density", "abi._density", "abi.2density").forEach { value ->
+            assertRejected {
+                ApkSplitSetMetadata.parseSplitTypeList(value, "splitTypes", "fixture.apk")
+            }
+        }
+        assertEquals(
+            setOf("config.arm64_v8a", "config.en"),
+            ApkSplitSetMetadata.parseSplitTypeList(
+                "config.arm64_v8a,config.en",
+                "splitTypes",
+                "fixture.apk"
+            )
+        )
+    }
+
+    @Test
     fun rejectsExcessiveSplitTypeCount() {
         val value = (0 until 65).joinToString(",") { "type$it" }
         assertRejected {
