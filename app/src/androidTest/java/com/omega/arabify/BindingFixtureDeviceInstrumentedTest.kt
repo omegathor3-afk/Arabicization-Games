@@ -203,19 +203,31 @@ class BindingFixtureDeviceInstrumentedTest {
         }
         ApkSigningService.signAndVerify(context, unsigned, arabic)
         installFixtureWithPackageInstaller(context, arabic)
-        // Resolve the launchable activity from the installed package instead of
-        // hard-coding a component name. Resource rebuilders can rewrite manifest
-        // component names while preserving the package; a stale explicit component
-        // silently leaves the emulator on the launcher and makes the UI assertion
-        // report a misleading translation failure.
+        // Resolve the launchable component from the *installed, rebuilt* APK.
+        // Resource/manifest rebuilds may normalize the activity class name; using
+        // the source manifest's guessed component can return to the home screen.
         // Always remove the installed fixture, including when launch, hierarchy, or tap assertions fail.
         // A failed assertion must not poison the next CI retry with an already-installed package.
         try {
-            // Launch the known fixture Activity explicitly. Launcher intent filters are
-            // not required for this localization proof and may be normalized by aapt.
-            val launchResult = runShell("am start -W -n $fixtureActivity")
-            assertTrue("the installed fixture did not launch: $launchResult", launchResult.contains("Status: ok"))
+            val resolved = runShell(
+                "cmd package resolve-activity --brief -a android.intent.action.MAIN " +
+                    "-c android.intent.category.LAUNCHER $fixturePackage"
+            ).lineSequence().map(String::trim)
+                .lastOrNull { it.contains('/') && !it.startsWith("No activity", ignoreCase = true) }
+            assertTrue("the installed fixture has no resolvable launcher activity: $resolved", !resolved.isNullOrBlank())
+
+            runShell("am force-stop $fixturePackage")
+            val launchResult = runShell("am start -W -n $resolved")
+            assertTrue(
+                "the installed fixture did not launch its resolved activity: $launchResult",
+                launchResult.contains("Status: ok") && launchResult.contains("Activity:"),
+            )
             instrumentation.waitForIdleSync()
+            val resumed = runShell("dumpsys activity activities")
+            assertTrue(
+                "the fixture activity is not the resumed foreground activity: $resumed",
+                resumed.contains(fixturePackage),
+            )
 
             val shown = waitForText("افتح الباب")
             assertTrue("the Arabic label never appeared on screen: $shown", shown.contains("افتح الباب"))
