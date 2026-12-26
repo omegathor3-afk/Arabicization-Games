@@ -2907,3 +2907,11 @@ Rechecked branch `feat/unity-mono-streamingassets`; the latest Actions runs retu
 The highest-value next implementation gate remains Unity Mono object-level localization and real-player validation (issue #6), not another green CI rerun. Preserve read-only defaults and byte-identical unknown payloads. The current evidence does not establish broad Unity compatibility, a real Unity Player launch on a physical ARM device, or arbitrary split-targeting coverage.
 
 No merge, branch retarget, main update, Release/Production publication, or destructive operation was performed.
+
+
+## 2026-12-26 ChatGPT: resolve the installed binding fixture's actual launcher component
+- Exact previous head: `9763310e6838190cb4a2644871a5234c42e499d6`. Android CI run [51783946232](https://github.com/omegathor3-afk/Arabicization-Games/actions/runs/51783946232) completed with the Android build job failed only at the binding-fixture device proof. The build, unit tests, APK structure/signature, first-install offline translation, split-set install, real-game localization, and lint steps succeeded; the fixture assertion saw the Android home screen instead of the translated label.
+- The prior test change had switched to a hard-coded component even though its own comment correctly noted that APK resource/manifest rebuilding can normalize component names. `am start -W` returned `Status: ok`, but the foreground hierarchy was still the launcher; this was a false-positive launch check.
+- Commit `33d3a3aecd516717de3300b693131265db8d7b09` resolves the installed fixture's MAIN/LAUNCHER component through `cmd package resolve-activity`, force-stops the fixture, starts the resolved component, and asserts the fixture package is foreground before inspecting Arabic UI. This makes the test fail at launch/foreground validation rather than misreporting it as a translation failure.
+- Exact-head CI for this fix is pending. No new test result or APK validation is claimed yet. Next gate: inspect the new Android CI run and its binding-fixture artifact; if it still fails, inspect the resolved component and emulator activity/task logs before changing localization logic.
+- No app production code, main branch, PR base, merge, Release, or Production artifact was changed.
