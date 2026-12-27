@@ -29,7 +29,7 @@ jobs:
      run: |
       set -euo pipefail
       mkdir -p build/test-game
-      curl --fail --location --retry 3 --retry-all-errors "https://f-droid.org/repo/com.unciv.app_1286.apk" --output build/test-game/unciv.apk
+      curl --fail --location --connect-timeout 20 --max-time 180 --retry 8 --retry-all-errors --retry-delay 3 --retry-max-time 120 "https://f-droid.org/repo/com.unciv.app_1286.apk" --output build/test-game/unciv.apk
       printf '%s  %s\n' '721d3f752f60a42f06476a52969ab33326bfa1ac0269bcbb3b18b78c29adeafa' build/test-game/unciv.apk | sha256sum --check -
    - name: Build app and instrumentation test APKs
      run: gradle assembleDebug assembleDebugAndroidTest
