@@ -97,6 +97,39 @@ if [[ "$status" -eq 0 ]]; then
   part_b_ran=1
   quiet "PHASE starting the install flow (arabify-tap-b-install)"
   run_flow arabify-tap-b-install.yaml b || status=$?
+  # Maestro can occasionally leave Android's PackageInstaller confirmation dialog
+  # visible after the flow (notably on a cold API 35 emulator). Only recover when
+  # the exact system "Install" button is present; never tap arbitrary screen coords.
+  if [[ -z "$(adb shell pm path com.joeld.minesweeper.arabify 2>/dev/null)" ]]; then
+    for attempt in $(seq 1 4); do
+      adb shell uiautomator dump --compressed /sdcard/arabify-installer.xml >/dev/null 2>&1 || true
+      adb pull /sdcard/arabify-installer.xml "$OUT/installer-hierarchy.xml" >/dev/null 2>&1 || true
+      INSTALL_BOUNDS="$(python3 - "$OUT/installer-hierarchy.xml" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+try:
+    root = ET.parse(sys.argv[1]).getroot()
+except (OSError, ET.ParseError):
+    raise SystemExit(0)
+for node in root.iter("node"):
+    if (node.get("text") or "").strip() == "Install" and node.get("clickable") == "true":
+        bounds = node.get("bounds", "")
+        if bounds.startswith("[") and bounds.endswith("]"):
+            print(bounds, end="")
+            break
+PY
+)"
+      if [[ -n "$INSTALL_BOUNDS" ]]; then
+        read -r X1 Y1 X2 Y2 < <(printf '%s' "$INSTALL_BOUNDS" | sed -E 's/[][]/ /g')
+        adb shell input tap "$(((X1 + X2) / 2))" "$(((Y1 + Y2) / 2))"
+        quiet "PackageInstaller fallback tapped its visible Install control (attempt $attempt)"
+        sleep 8
+        [[ -n "$(adb shell pm path com.joeld.minesweeper.arabify 2>/dev/null)" ]] && { status=0; break; }
+      else
+        break
+      fi
+    done
+  fi
   quiet "PHASE install flow finished with exit ${status}"
   # The installer's own verdict, and the app's own session line, as annotations:
   # the log tail alone was WindowManager noise and told us nothing.
