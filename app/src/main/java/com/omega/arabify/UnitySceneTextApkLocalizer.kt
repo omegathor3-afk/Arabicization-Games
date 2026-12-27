@@ -46,7 +46,9 @@ internal object UnitySceneTextApkLocalizer {
     private const val MAX_PACKED_DECODED_BYTES = 2L * 1024L * 1024L * 1024L
     private const val MAX_PACKED_SCENES = 512
     private val SCENE_BASE = Regex("^level\\d+$")
-    private val SCENE_PART = Regex("^(level\\d+)\\.split(\\d+)$")
+    private val SCENE_PART = Regex("^(level\\d+)\\.split(0|[1-9][0-9]*)$")
+    private val MANAGERS_PART = Regex("^globalgamemanagers\\.assets\\.split(0|[1-9][0-9]*)$")
+    private const val MAX_SPLIT_PARTS = 4096
     private const val MAX_ARCHIVE_ENTRIES = 20_000
     private const val MAX_TOTAL_REBUILT_BYTES = 2L * 1024L * 1024L * 1024L
     private const val MAX_SINGLE_REBUILT_ENTRY_BYTES = 512L * 1024L * 1024L
@@ -116,16 +118,25 @@ internal object UnitySceneTextApkLocalizer {
                     when {
                         SCENE_BASE.matches(relative) ->
                             sceneParts.getOrPut(relative) { sortedMapOf() }[-1] = name
-                        SCENE_PART.matches(relative) -> {
-                            val match = SCENE_PART.matchEntire(relative)!!
-                            sceneParts.getOrPut(match.groupValues[1]) { sortedMapOf() }[
-                                match.groupValues[2].toInt()] = name
+                        relative.startsWith("level") && relative.contains(".split") -> {
+                            val match = SCENE_PART.matchEntire(relative)
+                                ?: error("اسم جزء مشهد Unity غير صالح أو غير قياسي: " + name)
+                            val index = parseSplitIndex(match.groupValues[2], name)
+                            val parts = sceneParts.getOrPut(match.groupValues[1]) { sortedMapOf() }
+                            require(parts.put(index, name) == null) {
+                                "فهارس أجزاء مشهد Unity مكررة: " + name
+                            }
                         }
                         relative == "globalgamemanagers.assets" ->
                             managersParts = (managersParts ?: sortedMapOf()).also { it[-1] = name }
                         relative.startsWith("globalgamemanagers.assets.split") -> {
-                            val index = relative.substringAfterLast(".split").toIntOrNull() ?: continue
-                            managersParts = (managersParts ?: sortedMapOf()).also { it[index] = name }
+                            val match = MANAGERS_PART.matchEntire(relative)
+                                ?: error("اسم جزء globalgamemanagers.assets غير صالح أو غير قياسي: " + name)
+                            val index = parseSplitIndex(match.groupValues[1], name)
+                            val parts = managersParts ?: sortedMapOf<Int, String>().also { managersParts = it }
+                            require(parts.put(index, name) == null) {
+                                "فهارس أجزاء globalgamemanagers.assets مكررة: " + name
+                            }
                         }
                     }
                 }
@@ -580,6 +591,15 @@ internal object UnitySceneTextApkLocalizer {
      * unsplit-plus-split layout or a gap in the indices makes assembly order
      * unprovable, so it is rejected loudly instead of concatenating garbage.
      */
+    private fun parseSplitIndex(raw: String, entryName: String): Int {
+        val index = raw.toIntOrNull()
+            ?: throw IllegalArgumentException("فهرس جزء Unity خارج النطاق: " + entryName)
+        require(index in 0 until MAX_SPLIT_PARTS) {
+            "فهرس جزء Unity خارج الحد الآمن: " + entryName
+        }
+        return index
+    }
+
     internal fun validateSplitLayout(parts: SortedMap<Int, String>, label: String) {
         val hasUnsplit = parts.containsKey(-1)
         val splitIndices = parts.keys.filter { it >= 0 }.sorted()
