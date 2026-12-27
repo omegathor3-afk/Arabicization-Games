@@ -119,8 +119,9 @@ internal object UnitySceneTextApkLocalizer {
                         SCENE_BASE.matches(relative) ->
                             sceneParts.getOrPut(relative) { sortedMapOf() }[-1] = name
                         relative.startsWith("level") && relative.contains(".split") -> {
-                            val match = SCENE_PART.matchEntire(relative)
-                                ?: error("اسم جزء مشهد Unity غير صالح أو غير قياسي: " + name)
+                            val match = requireNotNull(SCENE_PART.matchEntire(relative)) {
+                                "اسم جزء مشهد Unity غير صالح أو غير قياسي: " + name
+                            }
                             val index = parseSplitIndex(match.groupValues[2], name)
                             val parts = sceneParts.getOrPut(match.groupValues[1]) { sortedMapOf() }
                             require(parts.put(index, name) == null) {
@@ -130,8 +131,9 @@ internal object UnitySceneTextApkLocalizer {
                         relative == "globalgamemanagers.assets" ->
                             managersParts = (managersParts ?: sortedMapOf()).also { it[-1] = name }
                         relative.startsWith("globalgamemanagers.assets.split") -> {
-                            val match = MANAGERS_PART.matchEntire(relative)
-                                ?: error("اسم جزء globalgamemanagers.assets غير صالح أو غير قياسي: " + name)
+                            val match = requireNotNull(MANAGERS_PART.matchEntire(relative)) {
+                                "اسم جزء globalgamemanagers.assets غير صالح أو غير قياسي: " + name
+                            }
                             val index = parseSplitIndex(match.groupValues[1], name)
                             val parts = managersParts ?: sortedMapOf<Int, String>().also { managersParts = it }
                             require(parts.put(index, name) == null) {
