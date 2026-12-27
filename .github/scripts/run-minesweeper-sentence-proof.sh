@@ -49,11 +49,18 @@ adb shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1 || true
 adb shell monkey -p com.joeld.minesweeper 1 >/dev/null 2>&1 || fail "could not launch the localized game"
 sleep 10
 
-adb shell rm -f /data/local/tmp/sentence.xml >/dev/null 2>&1 || true
-adb shell uiautomator dump --compressed /data/local/tmp/sentence.xml >/dev/null 2>&1 || true
-adb pull /data/local/tmp/sentence.xml "$OUT/sentence.xml" >/dev/null 2>&1 \
-  || fail "uiautomator produced no hierarchy for the launched game"
+# Capture diagnostics before any accessibility assertion can abort the job.
+# Some emulator/game combinations expose no UIAutomator tree; the screenshot and
+# foreground/logcat evidence must still survive in the artifact for diagnosis.
+adb shell pidof com.joeld.minesweeper > "$OUT/game-process.txt" 2>&1 || true
+adb shell dumpsys window > "$OUT/window-state.txt" 2>&1 || true
+adb logcat -d -v time > "$OUT/game-logcat.txt" 2>&1 || true
 adb exec-out screencap -p > "$OUT/sentence-screen.png" 2>/dev/null || true
+[[ -s "$OUT/sentence-screen.png" ]] || fail "could not capture the launched game's screen"
+adb shell rm -f /data/local/tmp/sentence.xml >/dev/null 2>&1 || true
+adb shell uiautomator dump --compressed /data/local/tmp/sentence.xml > "$OUT/uiautomator-dump.log" 2>&1 || true
+adb pull /data/local/tmp/sentence.xml "$OUT/sentence.xml" >/dev/null 2>&1 \
+  || fail "uiautomator produced no hierarchy; screenshot, process and logcat diagnostics were retained"
 
 python3 - "$OUT/sentence.xml" <<'PY'
 import re
