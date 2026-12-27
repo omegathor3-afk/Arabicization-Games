@@ -105,6 +105,7 @@ if [[ "$status" -eq 0 ]]; then
       adb shell uiautomator dump --compressed /sdcard/arabify-installer.xml >/dev/null 2>&1 || true
       adb pull /sdcard/arabify-installer.xml "$OUT/installer-hierarchy.xml" >/dev/null 2>&1 || true
       INSTALL_BOUNDS="$(python3 - "$OUT/installer-hierarchy.xml" <<'PY'
+import re
 import sys
 import xml.etree.ElementTree as ET
 try:
@@ -113,14 +114,14 @@ except (OSError, ET.ParseError):
     raise SystemExit(0)
 for node in root.iter("node"):
     if (node.get("text") or "").strip() == "Install" and node.get("clickable") == "true":
-        bounds = node.get("bounds", "")
-        if bounds.startswith("[") and bounds.endswith("]"):
-            print(bounds, end="")
+        match = re.fullmatch(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
+        if match:
+            print(" ".join(match.groups()), end="")
             break
 PY
 )"
       if [[ -n "$INSTALL_BOUNDS" ]]; then
-        read -r X1 Y1 X2 Y2 < <(printf '%s' "$INSTALL_BOUNDS" | sed -E 's/[][]/ /g')
+        read -r X1 Y1 X2 Y2 <<< "$INSTALL_BOUNDS"
         adb shell input tap "$(((X1 + X2) / 2))" "$(((Y1 + Y2) / 2))"
         quiet "PackageInstaller fallback tapped its visible Install control (attempt $attempt)"
         sleep 8
