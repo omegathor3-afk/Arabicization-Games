@@ -482,4 +482,71 @@ class UnitySceneTextApkLocalizerTest {
         apk.writeBytes(body.toByteArray())
         return apk
     }
+    private fun assertMalformedSplitLayoutRejected(
+        dir: File,
+        entries: Map<String, ByteArray>,
+    ) {
+        val apk = buildApk(dir, entries)
+        val output = File(dir, "out.apk")
+        var rejected = false
+        try {
+            runBlocking {
+                UnitySceneTextApkLocalizer.tryLocalizeScenesInApk(
+                    apk, output, File(dir, "work"), translate
+                )
+            }
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue("Malformed split layout must be rejected before rewriting", rejected)
+        assertFalse("Rejected split layout must not produce an APK", output.exists())
+        dir.deleteRecursively()
+    }
+
+    @Test fun rejectsNegativeGlobalManagersSplitIndex() {
+        val dir = createTempDir("arabify-scene-stage")
+        assertMalformedSplitLayoutRejected(
+            dir,
+            mapOf(
+                "assets/bin/Data/globalgamemanagers.assets.split-1" to
+                    UnityTestFixtures.serializedSceneV17(scripts, emptyList()),
+                "assets/bin/Data/level1" to sceneBytes(),
+            ),
+        )
+    }
+
+    @Test fun rejectsNonCanonicalGlobalManagersSplitIndex() {
+        val dir = createTempDir("arabify-scene-stage")
+        assertMalformedSplitLayoutRejected(
+            dir,
+            mapOf(
+                "assets/bin/Data/globalgamemanagers.assets.split01" to
+                    UnityTestFixtures.serializedSceneV17(scripts, emptyList()),
+                "assets/bin/Data/level1" to sceneBytes(),
+            ),
+        )
+    }
+
+    @Test fun rejectsOutOfRangeGlobalManagersSplitIndex() {
+        val dir = createTempDir("arabify-scene-stage")
+        assertMalformedSplitLayoutRejected(
+            dir,
+            mapOf(
+                "assets/bin/Data/globalgamemanagers.assets.split4096" to
+                    UnityTestFixtures.serializedSceneV17(scripts, emptyList()),
+                "assets/bin/Data/level1" to sceneBytes(),
+            ),
+        )
+    }
+
+    @Test fun rejectsNonCanonicalSceneSplitIndex() {
+        val dir = createTempDir("arabify-scene-stage")
+        assertMalformedSplitLayoutRejected(
+            dir,
+            mapOf(
+                "assets/bin/Data/level1.split01" to sceneBytes(),
+            ),
+        )
+    }
+
 }
