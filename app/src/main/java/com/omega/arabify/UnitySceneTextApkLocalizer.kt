@@ -604,14 +604,25 @@ internal object UnitySceneTextApkLocalizer {
 
     internal fun validateSplitLayout(parts: SortedMap<Int, String>, label: String) {
         val hasUnsplit = parts.containsKey(-1)
-        val splitIndices = parts.keys.filter { it >= 0 }.sorted()
-        require(!(hasUnsplit && splitIndices.isNotEmpty())) {
+        require(parts.keys.all { it == -1 || it in 0 until MAX_SPLIT_PARTS }) {
+            "فهارس أجزاء " + label + " خارج الحد الآمن؛ أُوقفت العملية."
+        }
+        val hasSplitParts = parts.keys.any { it >= 0 }
+        require(!(hasUnsplit && hasSplitParts)) {
             "ملف " + label + " موجود بصيغة كاملة ومقسمة معًا؛ أُوقفت العملية."
         }
-        if (splitIndices.isNotEmpty()) {
-            val expected = (0..splitIndices.last()).toList()
-            require(splitIndices == expected) {
-                "فهارس أجزاء " + label + " غير متجاورة؛ أُوقفت العملية."
+        if (hasSplitParts) {
+            // SortedMap already supplies ascending indices. Check them in one
+            // bounded pass instead of allocating (0..last).toList(), which
+            // could allocate billions of elements if this helper is ever
+            // called with an untrusted or unvalidated index.
+            var expectedIndex = 0
+            for (index in parts.keys) {
+                if (index < 0) continue
+                require(index == expectedIndex) {
+                    "فهارس أجزاء " + label + " غير متجاورة؛ أُوقفت العملية."
+                }
+                expectedIndex++
             }
         }
     }
