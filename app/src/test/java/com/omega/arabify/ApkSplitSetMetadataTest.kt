@@ -109,6 +109,15 @@ class ApkSplitSetMetadataTest {
     }
 
     @Test
+    fun rejectsDuplicateSplitTypesAfterWhitespaceNormalization() {
+        listOf("abi,abi", "abi, abi", "density,language,density").forEach { value ->
+            assertRejected {
+                ApkSplitSetMetadata.parseSplitTypeList(value, "splitTypes", "fixture.apk")
+            }
+        }
+    }
+
+    @Test
     fun rejectsMalformedSplitTypeNamesAndEmptyTokens() {
         listOf("abi,,density", "abi,", ",density", "9density", "bad-name", "../escape", " ", ".").forEach { value ->
             assertRejected {

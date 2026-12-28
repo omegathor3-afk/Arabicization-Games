@@ -253,6 +253,9 @@ internal object ApkSplitSetMetadata {
         require(names.all(::isValidSplitTypeName)) {
             "$attributeName يحتوي اسم نوع Split غير صالح داخل $apkName"
         }
+        require(names.distinct().size == names.size) {
+            "$attributeName يحتوي أنواع Split مكررة داخل $apkName"
+        }
         return names.toSet()
     }
 
