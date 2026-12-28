@@ -549,4 +549,25 @@ class UnitySceneTextApkLocalizerTest {
         )
     }
 
+    @Test fun rejectsOutOfRangeSplitIndexWithoutExpandingIndexRange() {
+        val parts = sortedMapOf(Int.MAX_VALUE to "untrusted-part")
+        val failure = runCatching {
+            UnitySceneTextApkLocalizer.validateSplitLayout(parts, "fixture")
+        }.exceptionOrNull()
+        assertTrue("An untrusted split index must be rejected safely", failure is IllegalArgumentException)
+    }
+
+    @Test fun rejectsUnexpectedNegativeSplitIndex() {
+        val parts = sortedMapOf(-2 to "untrusted-part")
+        val failure = runCatching {
+            UnitySceneTextApkLocalizer.validateSplitLayout(parts, "fixture")
+        }.exceptionOrNull()
+        assertTrue("Only -1 may represent an unsplit file", failure is IllegalArgumentException)
+    }
+
+    @Test fun acceptsContiguousSplitIndicesWithoutAnUnsplitEntry() {
+        val parts = sortedMapOf(0 to "part-0", 1 to "part-1", 2 to "part-2")
+        UnitySceneTextApkLocalizer.validateSplitLayout(parts, "fixture")
+    }
+
 }
