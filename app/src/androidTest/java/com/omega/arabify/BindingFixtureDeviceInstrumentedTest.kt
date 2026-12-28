@@ -136,12 +136,36 @@ class BindingFixtureDeviceInstrumentedTest {
         return output.toString()
     }
 
+    /**
+     * A headless API-35 emulator can stall Pixel Launcher while PackageManager
+     * indexes the freshly installed fixture. Android surfaces this as a system
+     * ANR dialog over the fixture. Tap only the explicit system "Wait" action
+     * for that exact launcher dialog; never dismiss an app crash or an unknown
+     * dialog, and keep waiting for the fixture's own accessible content.
+     */
+    private fun recoverPixelLauncherAnr(dump: String): Boolean {
+        if (!dump.contains("Pixel Launcher isn't responding") &&
+            !dump.contains("Pixel Launcher is not responding")
+        ) return false
+
+        val waitButton = nodeElement(dump) {
+            it.contains("resource-id=\\\"android:id/aerr_wait\\\"")
+        } ?: return false
+        val centre = boundsCentre(waitButton) ?: return false
+        runShell("input tap ${centre.first} ${centre.second}")
+        return true
+    }
+
     private fun waitForText(expected: String, timeoutMs: Long = 15_000): String {
         val deadline = System.currentTimeMillis() + timeoutMs
         var last = ""
         while (System.currentTimeMillis() < deadline) {
             last = dumpHierarchy()
             if (last.contains(expected)) return last
+            if (recoverPixelLauncherAnr(last)) {
+                Thread.sleep(1_000)
+                continue
+            }
             Thread.sleep(500)
         }
         return last
