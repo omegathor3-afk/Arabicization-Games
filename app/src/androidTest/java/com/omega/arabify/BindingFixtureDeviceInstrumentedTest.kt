@@ -149,7 +149,7 @@ class BindingFixtureDeviceInstrumentedTest {
         ) return false
 
         val waitButton = nodeElement(dump) {
-            it.contains("resource-id=\\"android:id/aerr_wait\\"")
+            it.contains("resource-id=\"android:id/aerr_wait\"")
         } ?: return false
         val centre = boundsCentre(waitButton) ?: return false
         runShell("input tap ${centre.first} ${centre.second}")
