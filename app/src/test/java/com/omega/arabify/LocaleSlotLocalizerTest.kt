@@ -173,7 +173,7 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
-    fun preservesExistingDestinationWhenTranslationFails() = runBlocking {
+    fun preservesExistingDestinationWhenTranslationFails(): Unit = runBlocking {
         val dir = createTempDir()
         val input = buildGameApk(dir)
         val output = File(dir, "out.apk")
@@ -194,7 +194,7 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
-    fun refusesCanonicalPathAliasOfOriginalApk() = runBlocking {
+    fun refusesCanonicalPathAliasOfOriginalApk(): Unit = runBlocking {
         val dir = createTempDir()
         val input = buildGameApk(dir)
         val alias = File(dir, "nested/../game.apk")
@@ -210,7 +210,7 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
-    fun refusesSymlinkDestinationThatAliasesOriginalApk() = runBlocking {
+    fun refusesSymlinkDestinationThatAliasesOriginalApk(): Unit = runBlocking {
         val dir = createTempDir()
         val input = buildGameApk(dir)
         val alias = File(dir, "linked-game.apk")
@@ -227,7 +227,7 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
-    fun refusesHardLinkDestinationThatAliasesOriginalApk() = runBlocking {
+    fun refusesHardLinkDestinationThatAliasesOriginalApk(): Unit = runBlocking {
         val dir = createTempDir()
         val input = buildGameApk(dir)
         val alias = File(dir, "hardlinked-game.apk")
