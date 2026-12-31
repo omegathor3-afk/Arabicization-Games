@@ -179,7 +179,7 @@ class LocaleSlotLocalizerTest {
         writeApk(input, linkedMapOf(
             "classes.dex" to byteArrayOf(100, 101, 120, 10),
             "assets/bundles/bundle.properties" to
-                "menu.custom = An unusual phrase not in the glossary\\nAnother entry = Distinctive source wording\\n".toByteArray()
+                "menu.custom = An unusual phrase not in the glossary\nAnother entry = Distinctive source wording\n".toByteArray()
         ))
         val output = File(dir, "out.apk")
         val previousOutput = byteArrayOf(0x41, 0x52, 0x41, 0x42, 0x49, 0x46, 0x59)
