@@ -195,16 +195,51 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
-    fun refusesDestinationThatAliasesOriginalApk() = runBlocking {
+    fun refusesCanonicalPathAliasOfOriginalApk() = runBlocking {
         val dir = createTempDir()
         val input = buildGameApk(dir)
+        val alias = File(dir, "nested/../game.apk")
         val originalInput = input.readBytes()
 
         val failure = runCatching {
-            LocaleSlotLocalizer.addArabicLocaleSlot(input, input, fakeArabic)
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, alias, fakeArabic)
         }.exceptionOrNull()
 
-        assertNotNull("an output path equal to the input must be rejected", failure)
+        assertNotNull("a destination that canonicalizes to the input must be rejected", failure)
+        assertTrue("the original APK must remain byte-identical", input.readBytes().contentEquals(originalInput))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun refusesSymlinkDestinationThatAliasesOriginalApk() = runBlocking {
+        val dir = createTempDir()
+        val input = buildGameApk(dir)
+        val alias = File(dir, "linked-game.apk")
+        java.nio.file.Files.createSymbolicLink(alias.toPath(), input.toPath())
+        val originalInput = input.readBytes()
+
+        val failure = runCatching {
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, alias, fakeArabic)
+        }.exceptionOrNull()
+
+        assertNotNull("a symlink destination must be rejected", failure)
+        assertTrue("the original APK must remain byte-identical", input.readBytes().contentEquals(originalInput))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun refusesHardLinkDestinationThatAliasesOriginalApk() = runBlocking {
+        val dir = createTempDir()
+        val input = buildGameApk(dir)
+        val alias = File(dir, "hardlinked-game.apk")
+        java.nio.file.Files.createLink(alias.toPath(), input.toPath())
+        val originalInput = input.readBytes()
+
+        val failure = runCatching {
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, alias, fakeArabic)
+        }.exceptionOrNull()
+
+        assertNotNull("a hard-link destination must be rejected", failure)
         assertTrue("the original APK must remain byte-identical", input.readBytes().contentEquals(originalInput))
         dir.deleteRecursively()
     }
