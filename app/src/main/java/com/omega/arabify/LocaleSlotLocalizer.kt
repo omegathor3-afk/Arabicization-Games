@@ -1,6 +1,9 @@
 package com.omega.arabify
 
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -185,7 +188,17 @@ internal object LocaleSlotLocalizer {
         quality: GameQuality? = null
     ): SlotReport {
         require(inputApk.isFile) { "ملف APK الأصلي غير موجود." }
-        require(inputApk.absoluteFile != outputApk.absoluteFile) { "لا يمكن الكتابة فوق ملف APK الأصلي." }
+        require(inputApk.canonicalFile != outputApk.canonicalFile) {
+            "لا يمكن الكتابة فوق ملف APK الأصلي، حتى عبر مسار بديل."
+        }
+        require(!Files.isSymbolicLink(outputApk.toPath())) {
+            "لا يجوز استخدام رابط رمزي كوجهة لملف APK الناتج."
+        }
+        if (outputApk.exists()) {
+            require(!Files.isSameFile(inputApk.toPath(), outputApk.toPath())) {
+                "وجهة ملف APK تشير إلى الملف الأصلي نفسه."
+            }
+        }
 
         ZipFile(inputApk).use { zip ->
             val candidates = zip.entries().asSequence()
@@ -362,9 +375,19 @@ internal object LocaleSlotLocalizer {
                 }
             }
 
-            outputApk.parentFile?.mkdirs()
-            val countingOutput = CountingOutputStream(outputApk.outputStream().buffered())
-            ZipOutputStream(countingOutput).use { out ->
+            val outputParent = outputApk.absoluteFile.parentFile
+                ?: error("مجلد ملف APK الناتج غير صالح.")
+            require(outputParent.isDirectory || outputParent.mkdirs()) {
+                "تعذر تجهيز مجلد ملف APK الناتج."
+            }
+            // Build beside the destination. A translation/ZIP failure must not
+            // truncate a previous output or expose a partially written APK.
+            val stagedOutput = Files.createTempFile(
+                outputParent.toPath(), ".arabify-locale-slot-", ".tmp"
+            ).toFile()
+            try {
+                val countingOutput = CountingOutputStream(stagedOutput.outputStream().buffered())
+                ZipOutputStream(countingOutput).use { out ->
                 val all = zip.entries()
                 var written = 0
                 var copiedArchiveBytes = 0L
@@ -405,9 +428,41 @@ internal object LocaleSlotLocalizer {
                 require(slotBytes.size.toLong() <= MAX_SINGLE_REBUILT_ENTRY_BYTES) {
                     "حزمة اللغة العربية تجاوزت حد الحجم الآمن."
                 }
-                out.putNextEntry(ZipEntry(slotPath))
-                out.write(slotBytes)
-                out.closeEntry()
+                    out.putNextEntry(ZipEntry(slotPath))
+                    out.write(slotBytes)
+                    out.closeEntry()
+                }
+
+                // Re-open the staged archive before publication; never replace
+                // the destination with a truncated or structurally invalid ZIP.
+                ZipFile(stagedOutput).use { stagedZip ->
+                    require(stagedZip.getEntry(slotPath) != null) {
+                        "ملف اللغة العربية غير موجود في APK المرحلي."
+                    }
+                }
+                require(!Files.isSymbolicLink(outputApk.toPath())) {
+                    "تغيرت وجهة ملف APK إلى رابط رمزي أثناء إعادة البناء."
+                }
+                if (outputApk.exists()) {
+                    require(!Files.isSameFile(inputApk.toPath(), outputApk.toPath())) {
+                        "وجهة ملف APK أصبحت تشير إلى الملف الأصلي أثناء إعادة البناء."
+                    }
+                }
+                try {
+                    Files.move(
+                        stagedOutput.toPath(),
+                        outputApk.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING
+                    )
+                } catch (error: AtomicMoveNotSupportedException) {
+                    throw IllegalStateException(
+                        "نظام الملفات لا يدعم نشر APK ذريًا؛ تم الحفاظ على الوجهة السابقة.",
+                        error
+                    )
+                }
+            } finally {
+                stagedOutput.delete()
             }
             return SlotReport(
                 base, slotPath, result.translated, result.skipped, outputApk, fontEntryName,
