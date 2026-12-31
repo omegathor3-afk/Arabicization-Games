@@ -326,6 +326,15 @@ internal object LocaleSlotLocalizer {
             } else {
                 AssetTextTransformer.transform(slotPath, source, Int.MAX_VALUE, quality) { value -> tx(value) }
             }
+            // Never publish a locale file when every attempted machine translation failed.
+            // Per-string failures may be skipped when other strings translated successfully, but an
+            // all-failed run must leave any previous destination untouched instead of exporting a
+            // misleading "Arabic" package that contains only the source-language text.
+            if (result.translated == 0 && result.skipReasons.keys.any { it.startsWith("translator_error:") }) {
+                throw IllegalStateException(
+                    "فشلت كل محاولات الترجمة؛ لم يتم إنشاء APK الناتج للحفاظ على النسخة السابقة."
+                )
+            }
             val slotText = if (shapeArabicSlot) shapeProperties(result.text) else result.text
             // A kept font is only a good outcome if it can draw the Arabic the package now carries. When it draws
             // none of it the text is boxes, so the package is flagged instead of being reported as localised.
