@@ -173,6 +173,43 @@ class LocaleSlotLocalizerTest {
     }
 
     @Test
+    fun preservesExistingDestinationWhenTranslationFails() = runBlocking {
+        val dir = createTempDir()
+        val input = buildGameApk(dir)
+        val output = File(dir, "out.apk")
+        val previousOutput = byteArrayOf(0x41, 0x52, 0x41, 0x42, 0x49, 0x46, 0x59)
+        output.writeBytes(previousOutput)
+        val originalInput = input.readBytes()
+
+        val failure = runCatching {
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, output) { text ->
+                if (text.trim() == "Load Game") error("injected translation failure")
+                fakeArabic(text)
+            }
+        }.exceptionOrNull()
+
+        assertNotNull("the injected translation failure must be surfaced", failure)
+        assertTrue("the previous destination must remain byte-identical", output.readBytes().contentEquals(previousOutput))
+        assertTrue("the original APK must remain byte-identical", input.readBytes().contentEquals(originalInput))
+        dir.deleteRecursively()
+    }
+
+    @Test
+    fun refusesDestinationThatAliasesOriginalApk() = runBlocking {
+        val dir = createTempDir()
+        val input = buildGameApk(dir)
+        val originalInput = input.readBytes()
+
+        val failure = runCatching {
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, input, fakeArabic)
+        }.exceptionOrNull()
+
+        assertNotNull("an output path equal to the input must be rejected", failure)
+        assertTrue("the original APK must remain byte-identical", input.readBytes().contentEquals(originalInput))
+        dir.deleteRecursively()
+    }
+
+    @Test
     fun refusesWhenArabicSlotAlreadyExists() {
         runBlocking {
             val dir = createTempDir()
