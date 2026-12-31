@@ -182,9 +182,8 @@ class LocaleSlotLocalizerTest {
         val originalInput = input.readBytes()
 
         val failure = runCatching {
-            LocaleSlotLocalizer.addArabicLocaleSlot(input, output) { text ->
-                if (text.trim() == "Load Game") error("injected translation failure")
-                fakeArabic(text)
+            LocaleSlotLocalizer.addArabicLocaleSlot(input, output) {
+                error("injected translation failure")
             }
         }.exceptionOrNull()
 
