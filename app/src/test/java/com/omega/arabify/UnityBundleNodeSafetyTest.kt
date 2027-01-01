@@ -37,6 +37,24 @@ class UnityBundleNodeSafetyTest {
         ))
     }
 
+    @Test fun rejectsFileAndDirectoryPrefixConflictsInEitherNodeOrder() {
+        val parentFile = UnityBundleNode(0, 1, 0, "CAB/item")
+        val nestedFile = UnityBundleNode(1, 1, 0, "CAB/item/child")
+
+        // The same conflict must be rejected regardless of directory-table order.
+        assertFalse(UnityBundleNodeSafety.validateNodeLayout(listOf(parentFile, nestedFile), 2))
+        assertFalse(UnityBundleNodeSafety.validateNodeLayout(listOf(nestedFile, parentFile), 2))
+
+        // Case-folded paths must not bypass the prefix check.
+        assertFalse(UnityBundleNodeSafety.validateNodeLayout(
+            listOf(
+                UnityBundleNode(0, 1, 0, "CAB/Item"),
+                UnityBundleNode(1, 1, 0, "cab/item/child")
+            ),
+            2
+        ))
+    }
+
     @Test fun rejectsOverflowAndInvalidTotals() {
         assertFalse(UnityBundleNodeSafety.validateNodeLayout(
             listOf(UnityBundleNode(Long.MAX_VALUE, 2, 0, "CAB/a")), Long.MAX_VALUE
