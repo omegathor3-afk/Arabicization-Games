@@ -36,7 +36,14 @@ internal object UnityBundleNodeSafety {
                 node.size > totalUncompressedBytes - node.offset
             ) return false
             val path = safeRelativePath(node.path) ?: return false
-            val normalizedPath = path.lowercase(java.util.Locale.ROOT)
+            // Filesystems differ in how they treat canonically equivalent Unicode
+            // names (notably NFC vs NFD). Detect collisions using NFC + locale-
+            // independent case folding, while preserving the original node path
+            // for the UnityFS directory table and report.
+            val normalizedPath = java.text.Normalizer.normalize(
+                path,
+                java.text.Normalizer.Form.NFC
+            ).lowercase(java.util.Locale.ROOT)
             if (!seenPaths.add(normalizedPath)) return false
 
             // A UnityFS node is a file, never a directory. Reject both
