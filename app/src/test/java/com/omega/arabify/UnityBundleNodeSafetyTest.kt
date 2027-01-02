@@ -55,6 +55,14 @@ class UnityBundleNodeSafetyTest {
         ))
     }
 
+    @Test fun rejectsCanonicallyEquivalentUnicodePathAliasesInEitherOrder() {
+        val composed = UnityBundleNode(0, 1, 0, "CAB/caf\u00e9.txt")
+        val decomposed = UnityBundleNode(1, 1, 0, "CAB/cafe\u0301.txt")
+
+        // NFC/NFD spellings can address the same file on common filesystems.
+        assertFalse(UnityBundleNodeSafety.validateNodeLayout(listOf(composed, decomposed), 2))
+        assertFalse(UnityBundleNodeSafety.validateNodeLayout(listOf(decomposed, composed), 2))
+    }
     @Test fun rejectsOverflowAndInvalidTotals() {
         assertFalse(UnityBundleNodeSafety.validateNodeLayout(
             listOf(UnityBundleNode(Long.MAX_VALUE, 2, 0, "CAB/a")), Long.MAX_VALUE
